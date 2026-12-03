@@ -1,0 +1,87 @@
+@extends('layouts.docs')
+
+@section('title', 'Installation')
+
+@section('doc')
+@verbatim
+<h1>Installation</h1>
+
+<p class="lead">Laravel/Assembly is a web application framework with expressive, elegant syntax, provided that your idea of elegant includes <code>stp x29, x30, [sp, #-96]!</code>.</p>
+
+<h2>Meet Laravel/Assembly</h2>
+
+<p>Laravel/Assembly is a port of Laravel's request lifecycle to hand-written <strong>AArch64 assembly</strong> for Apple Silicon Macs. It has routing, middleware, controllers, models, form validation, error pages and a Blade template engine. The output is one native Mach-O binary of about 80&nbsp;KB.</p>
+
+<p>The framework uses no PHP, no C, no runtime and no <code>malloc</code>. The only external code it calls is <code>libSystem</code>, macOS's system library. On macOS that is the supported way to reach the kernel; raw <code>svc</code> syscalls are not a stable ABI.</p>
+
+<h3>Why?</h3>
+
+<p>Mostly to show it can be done. It is also a good way to learn what a framework does for you. Every abstraction Laravel gives you is here as a few hundred instructions you can step through in a debugger.</p>
+
+<div class="callout warning">
+    <strong>Warning</strong>
+    <p>This is a toy. It serves one connection at a time, has no TLS and no database, and does not handle input the way a hardened production server would. Run it locally, enjoy it, and do not put it on the internet.</p>
+</div>
+
+<h2>Requirements</h2>
+
+<ul>
+    <li>A Mac with an <strong>Apple Silicon</strong> (arm64) processor</li>
+    <li>macOS with the Xcode Command Line Tools (<code>clang</code>, <code>ld</code>, <code>make</code>)</li>
+</ul>
+
+<p>You don't need PHP, Composer, Node, or Docker. If the Command Line Tools are missing, install them:</p>
+
+<pre><code class="language-shell">xcode-select --install</code></pre>
+
+<h2>Creating an Application</h2>
+
+<p>A Laravel/Assembly application is a directory. Get a copy of the project, then build and serve it:</p>
+
+<pre><code class="language-shell">cd LaravelAssembly
+
+make                 # assemble every .s file and link bin/laravel
+./artisan serve      # build (if needed) and start the server</code></pre>
+
+<p>You should see the familiar banner:</p>
+
+<pre><code class="language-shell">   INFO  Server running on [http://127.0.0.1:8000].
+
+  Laravel/Assembly — native arm64 Mach-O, no PHP was harmed.
+  Press Ctrl+C to stop the server</code></pre>
+
+<p>Open <a href="/">http://127.0.0.1:8000</a> in your browser. Each request is logged in the terminal with its status and how long it took:</p>
+
+<pre><code class="language-shell">  2026-12-03 14:43:06 GET /posts ...................................... 200 ~ 0.16ms
+  2026-12-03 14:43:07 GET /css/app.css ................................ 200 ~ 0.05ms
+  2026-12-03 14:43:09 POST /guestbook ................................. 303 ~ 0.09ms</code></pre>
+
+<h3>Your First Request</h3>
+
+<p>You can also make a request with <code>curl</code>:</p>
+
+<pre><code class="language-shell">curl -i http://127.0.0.1:8000/api/status</code></pre>
+
+<pre><code class="language-http">HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 142
+X-Powered-By: Laravel/Assembly (arm64)
+X-Frame-Options: SAMEORIGIN
+X-Content-Type-Options: nosniff
+Connection: close
+
+{"app":"Laravel/Assembly","framework":"Laravel/Assembly","version":"1.0.0","arch":"arm64","php":null,"requests":3,"uptime_seconds":12,"routes":11}</code></pre>
+
+<h2>Next Steps</h2>
+
+<p>Now that the application is running, you'll want to learn how it works. We recommend reading these pages in order:</p>
+
+<ul>
+    <li><a href="/docs/lifecycle">Request Lifecycle</a>: what happens between <code>accept()</code> and <code>write()</code></li>
+    <li><a href="/docs/assembly">Assembly for PHP Developers</a>: registers, calls and conventions, explained in PHP terms</li>
+    <li><a href="/docs/routing">Routing</a>, <a href="/docs/controllers">Controllers</a> and <a href="/docs/blade">Blade</a>: building pages</li>
+</ul>
+
+<nav class="docs-pager"><span></span><a href="/docs/configuration">Configuration →</a></nav>
+@endverbatim
+@endsection

@@ -1,0 +1,108 @@
+@extends('layouts.docs')
+
+@section('title', 'Request Lifecycle')
+
+@section('doc')
+@verbatim
+<h1>Request Lifecycle</h1>
+
+<h2>Introduction</h2>
+
+<p>Tools are easier to use when you understand how they work. This page follows a request from the moment the kernel hands over a socket until the response is written back. Since this is assembly, every step below is code you can set a breakpoint on.</p>
+
+<h2>Lifecycle Overview</h2>
+
+<h3>First Steps: <code>_main</code></h3>
+
+<p>Laravel's entry point is <code>public/index.php</code>. Ours is <code>_main</code> in <code>framework/Foundation/Kernel.s</code>. It runs once:</p>
+
+<ol>
+    <li><code>_env_load</code> reads <code>.env</code> into a static buffer.</li>
+    <li><code>_AppServiceProvider_boot</code> runs your boot code. The demo uses it to seed the guestbook.</li>
+    <li>It records <code>_boot_time</code>, then checks <code>argv[1]</code>: <code>route:list</code> prints routes and exits, and <code>serve</code> (or nothing) starts the server.</li>
+    <li>It ignores <code>SIGPIPE</code>, then calls <code>socket</code>, <code>setsockopt(SO_REUSEADDR)</code>, <code>bind</code> and <code>listen</code>, and prints the banner.</li>
+</ol>
+
+<h3>The Accept Loop</h3>
+
+<p>The server is a plain blocking loop. It handles one connection at a time and closes each one after responding.</p>
+
+<pre><code class="language-asm">Laccept:
+    mov x0, x23                     // listening socket
+    mov x1, #0
+    mov x2, #0
+    bl _accept
+    sxtw x24, w0
+    tbnz x24, #63, Laccept          // accept failed: try again
+    ...                             // SO_RCVTIMEO = 5s, SO_NOSIGPIPE
+    mov x0, x24
+    bl _http_handle                 // the HTTP kernel
+    mov x0, x24
+    bl _close
+    b Laccept</code></pre>
+
+<h3>The HTTP Kernel</h3>
+
+<p><code>_http_handle</code> plays the role of <code>Illuminate\Foundation\Http\Kernel::handle()</code>:</p>
+
+<ol>
+    <li><strong>Start the clock</strong> with <code>clock_gettime_nsec_np</code>. The duration ends up in the request log.</li>
+    <li><strong>Reset per-request state</strong>: <code>_arena_reset</code>, <code>_response_reset</code> (status 200, <code>text/html</code>, empty body) and <code>_view_reset</code>.</li>
+    <li><strong>Read the request</strong>: <code>_request_read</code> reads until the end of the headers, then keeps reading until it has <code>Content-Length</code> bytes of body.</li>
+    <li><strong>Parse it</strong>: <code>_request_parse</code> splits out the method, path, query string and body. A malformed request gets <code>abort(400)</code>.</li>
+    <li><strong>Share view data</strong>: <code>APP_NAME</code> is bound as <code>$app_name</code>, like <code>View::share()</code>.</li>
+    <li><strong>Dispatch</strong>: middleware, then the router (see below).</li>
+    <li><strong>Send</strong>: <code>_response_send</code> builds the status line and headers, then writes headers and body.</li>
+    <li><strong>Log</strong>: <code>_log_request</code> prints the timestamp, method, path, status and duration.</li>
+</ol>
+
+<h3>Middleware, Routing and Dispatch</h3>
+
+<p>Here is <code>_kernel_dispatch</code> in full:</p>
+
+<pre><code class="language-asm">FN _kernel_dispatch
+    ENTER
+    LA x19, _app_middleware
+1:  ldr x9, [x19], #8               // next middleware
+    cbz x9, 2f                      // end of the list
+    blr x9
+    cbnz x0, 9f                     // middleware short-circuited
+    b 1b
+2:  bl _router_match                // x0 = route entry, x1 = method mismatch?
+    cbz x0, 3f
+    bl _router_dispatch             // call the controller action
+    b 9f
+3:  mov x20, x1
+    LSTR x0, "GET"
+    bl _request_method_is
+    LDG x9, _req_is_head
+    orr x0, x0, x9
+    cbz x0, 4f
+    bl _serve_static                // try public/{path}
+    cbnz x0, 9f
+4:  mov x0, #404
+    cbz x20, 5f
+    mov x0, #405                    // the URI exists, but not for this method
+5:  bl _abort
+9:  LEAVE</code></pre>
+
+<p>That covers the whole lifecycle. There is no container, no facades and no event dispatcher.</p>
+
+<h2>Focus on Memory</h2>
+
+<p>Nothing in the request path calls <code>malloc</code>. Memory comes from three places:</p>
+
+<ul>
+    <li><strong>Static buffers</strong> in <code>__bss</code>: the 64&nbsp;KiB request buffer, the 2&nbsp;MiB response body and the header buffer.</li>
+    <li><strong>The request arena</strong>: an 8&nbsp;MiB bump allocator. <code>_arena_alloc</code> moves a pointer forward, and <code>_arena_reset</code> sets it back to zero at the start of each request. Decoded input, loaded templates and formatted numbers live here.</li>
+    <li><strong>Your own static storage</strong>, for anything that must outlive a request. See <a href="/docs/models#writable-models">Writable Models</a>.</li>
+</ul>
+
+<div class="callout warning">
+    <strong>Warning</strong>
+    <p>One request at a time is a real limitation. A client that connects and then sends nothing holds the server until the 5-second read timeout fires. That's fine for local development and not acceptable anywhere else.</p>
+</div>
+
+<nav class="docs-pager"><a href="/docs/artisan">← Artisan Console</a><a href="/docs/assembly">Assembly for PHP Developers →</a></nav>
+@endverbatim
+@endsection

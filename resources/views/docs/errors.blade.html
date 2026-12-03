@@ -1,0 +1,75 @@
+@extends('layouts.docs')
+
+@section('title', 'Error Handling')
+
+@section('doc')
+@verbatim
+<h1>Error Handling</h1>
+
+<h2>HTTP Exceptions</h2>
+
+<p>To stop and send an HTTP error from anywhere, call <code>_abort</code>:</p>
+
+<pre><code class="language-asm">    mov x0, #404
+    bl _abort                       // abort(404)
+    LEAVE                           // then return. Unlike PHP's abort(), this one doesn't unwind for you.</code></pre>
+
+<div class="callout warning">
+    <strong>Warning</strong>
+    <p>In PHP, <code>abort()</code> throws an exception. Here it is an ordinary function call that returns to you, and there are no exceptions to throw. Return right after calling it, or your code will keep running and write more output after the error page.</p>
+</div>
+
+<p><code>_abort</code> clears the body, sets the status, and renders <code>resources/views/errors/{code}.blade.html</code> if that file exists, with <code>$message</code> bound to the status text. Otherwise it writes a plain-text fallback:</p>
+
+<pre><code class="language-text">404 | Not Found</code></pre>
+
+<h2>Custom Error Pages</h2>
+
+<p>The demo comes with pages for <code>400</code>, <code>404</code>, <code>405</code>, <code>500</code> and <code>503</code>. All of them extend a shared <code>errors.minimal</code> layout, like Laravel's own error views:</p>
+
+<pre><code class="language-blade">&lt;!-- resources/views/errors/404.blade.html --&gt;
+@extends('errors.minimal')
+
+@section('title', 'Not Found')
+@section('code', '404')
+@section('message', 'Not Found')</code></pre>
+
+<p>To customize an error page, edit that file. To add a page for another code, such as <code>419</code>, create <code>errors/419.blade.html</code>.</p>
+
+<h2>Errors the Framework Raises</h2>
+
+<table>
+    <thead><tr><th>Status</th><th>When</th></tr></thead>
+    <tbody>
+        <tr><td><code>400</code></td><td>The request line can't be parsed, or the path doesn't start with <code>/</code>.</td></tr>
+        <tr><td><code>404</code></td><td>No route or public file matches.</td></tr>
+        <tr><td><code>405</code></td><td>The URI matches a route registered for a different method.</td></tr>
+        <tr><td><code>500</code></td><td>A view is missing: <code>View [posts.shw] not found.</code></td></tr>
+        <tr><td><code>503</code></td><td>Maintenance mode is on.</td></tr>
+    </tbody>
+</table>
+
+<h2>Logging</h2>
+
+<p>Every request is logged to standard output, in the style of <code>php artisan serve</code>. The status is color-coded: green for 2xx, cyan for 3xx, yellow for 4xx and red for 5xx.</p>
+
+<pre><code class="language-shell">  2026-12-03 14:43:06 GET /posts/nope ................................ 404 ~ 0.11ms</code></pre>
+
+<p>Redirect it like any other process output:</p>
+
+<pre><code class="language-shell">./artisan serve &gt;&gt; storage/requests.log</code></pre>
+
+<h2>When Things Really Go Wrong</h2>
+
+<p>There's no exception handler, and memory safety is your responsibility. A bad pointer gives you <code>EXC_BAD_ACCESS</code>, not a stack trace page. Run under <code>lldb</code> to find the faulting instruction:</p>
+
+<pre><code class="language-shell">lldb ./bin/laravel -- serve
+(lldb) run
+# ...crash...
+(lldb) bt
+(lldb) register read
+(lldb) disassemble --pc --count 8</code></pre>
+
+<nav class="docs-pager"><a href="/docs/blade">← Blade Templates</a><a href="/docs/models">Models →</a></nav>
+@endverbatim
+@endsection

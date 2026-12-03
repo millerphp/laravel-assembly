@@ -1,0 +1,99 @@
+@extends('layouts.docs')
+
+@section('title', 'Controllers')
+
+@section('doc')
+@verbatim
+<h1>Controllers</h1>
+
+<h2>Introduction</h2>
+
+<p>You could put all your request handling in <code>routes/web.s</code>, but it's better to organize it into controllers. A controller groups related request handling into one file, for example <code>PostController.s</code> with <code>index</code> and <code>show</code>.</p>
+
+<h2>Writing Controllers</h2>
+
+<h3>Basic Controllers</h3>
+
+<p>A controller is a <code>.s</code> file in <code>app/Http/Controllers</code>. Each action is a global function named <code>_{Controller}_{action}</code>. The <code>Route_get</code> macro builds that symbol name from the route definition, so the name has to match exactly.</p>
+
+<pre><code class="language-asm">// ============================================================================
+//  App\Http\Controllers\UserController
+// ============================================================================
+.include "laravel.inc"
+
+// GET /user/{id}  — public function show(string $id): View
+FN _UserController_show
+    ENTER
+    mov x2, x1
+    mov x1, x0
+    LSTR x0, "id"
+    bl _view_with                   // -&gt;with('id', $id)
+    WITH_LIT "title", "Profile"     // -&gt;with('title', 'Profile')
+    VIEW "user.profile"             // return view('user.profile')
+    LEAVE</code></pre>
+
+<pre><code class="language-asm">Route_get "/user/{id}", UserController, show, "user.show"</code></pre>
+
+<p>Run <code>make</code> (or restart <code>./artisan serve</code>) and visit <code>/user/42</code>.</p>
+
+<h3>Controllers Don't Return Responses</h3>
+
+<p>In Laravel an action returns a response. Here it <strong>writes</strong> one. The response is global state that starts each request as <code>200 text/html</code> with an empty body, and your action changes it:</p>
+
+<ul>
+    <li><code>VIEW "name"</code> renders a template into the body</li>
+    <li><code>_echo*</code> writes bytes directly (see <a href="/docs/responses">Responses</a>)</li>
+    <li><code>_response_status</code> / <code>_response_json</code> change the status or content type</li>
+    <li><code>_redirect_to</code> / <code>_abort</code> replace the response entirely</li>
+</ul>
+
+<p>The kernel sends whatever is there when your function returns.</p>
+
+<h2>A Complete Example</h2>
+
+<p>Here is the demo's <code>PostController</code> in full. It shows the common <em>find-or-fail</em> pattern:</p>
+
+<pre><code class="language-asm">.include "laravel.inc"
+
+// GET /posts
+FN _PostController_index
+    ENTER
+    bl _Post_all                    // Post::all()
+    mov x1, x0
+    LSTR x0, "posts"
+    bl _view_with_collection        // -&gt;with('posts', $posts)
+    VIEW "posts.index"
+    LEAVE
+
+// GET /posts/{slug}
+FN _PostController_show
+    ENTER
+    bl _Post_where_slug             // Post::where('slug', $slug)-&gt;first()
+    cbnz x0, 1f
+    mov x0, #404                    // ...OrFail()
+    bl _abort
+    LEAVE
+1:  mov x2, x0                      // the row
+    bl _Post_all                    // its table, which describes the fields
+    mov x1, x0
+    LSTR x0, "post"
+    bl _view_with_row               // -&gt;with('post', $post)
+    VIEW "posts.show"
+    LEAVE</code></pre>
+
+<h2>Rules of Thumb</h2>
+
+<ul>
+    <li><strong>Always use <code>ENTER</code>/<code>LEAVE</code></strong> if your action calls anything, and it will. Every exit path must go through <code>LEAVE</code>.</li>
+    <li><strong>Copy route parameters out of <code>x0</code>–<code>x7</code> first.</strong> The first <code>bl</code> overwrites them. Use <code>x19</code>–<code>x28</code>.</li>
+    <li><strong>Don't keep request data between requests.</strong> Parameters and input point into buffers that are reused by the next request. Copy into static storage if you need to keep something, as <code>GuestbookEntry</code> does.</li>
+</ul>
+
+<div class="callout note">
+    <strong>Note</strong>
+    <p>There's no dependency injection, service container or <code>__construct</code>. You call what you need, and everything is one <code>bl</code> away.</p>
+</div>
+
+<nav class="docs-pager"><a href="/docs/middleware">← Middleware</a><a href="/docs/requests">Requests &amp; Validation →</a></nav>
+@endverbatim
+@endsection

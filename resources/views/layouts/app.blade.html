@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>@yield('title', 'Home') · {{ $app_name }}</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+    @include('partials.nav')
+
+    <main class="container @yield('main_class')">
+        @yield('content')
+    </main>
+
+    <footer class="footer">
+        <div class="container">
+            <span>{{ $app_name }} · served by a native <strong>arm64</strong> Mach-O binary</span>
+            <span class="muted">Blade.s rendered this page · no PHP involved</span>
+        </div>
+    </footer>
+</body>
+</html>

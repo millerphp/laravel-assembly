@@ -1,0 +1,139 @@
+@extends('layouts.docs')
+
+@section('title', 'Models')
+
+@section('doc')
+@verbatim
+<h1>Models</h1>
+
+<h2>Introduction</h2>
+
+<p>Laravel/Assembly has no database driver. That would mean writing the SQLite C API's job in assembly, or a MySQL wire-protocol client, and neither is in scope. Instead, a model is a <strong>table in memory</strong>: rows of C-string fields with a small header that Blade knows how to read.</p>
+
+<h2>The Collection Format</h2>
+
+<p>Every collection starts with a 32-byte header:</p>
+
+<table>
+    <thead><tr><th>Offset</th><th>Constant</th><th>Field</th></tr></thead>
+    <tbody>
+        <tr><td><code>+0</code></td><td><code>COLL_COUNT</code></td><td>number of rows</td></tr>
+        <tr><td><code>+8</code></td><td><code>COLL_NFIELDS</code></td><td>number of columns</td></tr>
+        <tr><td><code>+16</code></td><td><code>COLL_FIELDS</code></td><td>pointer to the column names (C strings)</td></tr>
+        <tr><td><code>+24</code></td><td><code>COLL_ROWS</code></td><td>pointer to the rows: <code>count × nfields</code> pointers to C strings</td></tr>
+    </tbody>
+</table>
+
+<p>When a template uses <code>$post->title</code>, the engine finds <code>"title"</code> in the column names and reads the pointer in that column of the current row.</p>
+
+<h2>Defining Models</h2>
+
+<p>A read-only model is data plus a few query functions. Here is a shortened <code>app/Models/Post.s</code>:</p>
+
+<pre><code class="language-asm">.include "laravel.inc"
+
+.equ POST_FIELDS, 3
+
+FN _Post_all                        // Post::all()
+    LA x0, _Post_table
+    ret
+
+.section __TEXT,__cstring,cstring_literals
+f_slug:   .asciz "slug"
+f_title:  .asciz "title"
+f_body:   .asciz "body"
+p1_slug:  .asciz "hello-world"
+p1_title: .asciz "Hello, World"
+p1_body:  .asciz "&lt;p&gt;Every request you make to this site...&lt;/p&gt;"
+
+.section __DATA,__const
+.p2align 3
+_post_fields: .quad f_slug, f_title, f_body
+_post_rows:   .quad p1_slug, p1_title, p1_body
+
+.globl _Post_table
+_Post_table:  .quad 1, POST_FIELDS, _post_fields, _post_rows</code></pre>
+
+<h2>Retrieving Models</h2>
+
+<p>There's no query builder, so you write one function per query you need. This is <code>Post::where('slug', $slug)->first()</code>:</p>
+
+<pre><code class="language-asm">// row _Post_where_slug(ptr, len) — 0 when not found
+FN _Post_where_slug
+    ENTER
+    mov x19, x0
+    mov x20, x1
+    LA x21, _Post_table
+    ldr x22, [x21, #COLL_COUNT]
+    ldr x23, [x21, #COLL_ROWS]
+1:  cbz x22, 8f                     // no rows left: not found
+    mov x0, x19
+    mov x1, x20
+    ldr x2, [x23, #F_SLUG * 8]      // this row's slug
+    bl _slice_eq_cstr
+    cbnz x0, 2f
+    add x23, x23, #POST_FIELDS * 8  // next row
+    sub x22, x22, #1
+    b 1b
+2:  mov x0, x23
+    LEAVE
+8:  mov x0, #0
+    LEAVE</code></pre>
+
+<p>It's a full table scan. With four blog posts, that's fine.</p>
+
+<h2>Passing Models to Views</h2>
+
+<pre><code class="language-asm">    bl _Post_all
+    mov x1, x0
+    LSTR x0, "posts"
+    bl _view_with_collection        // @foreach($posts as $post)
+
+    // a single row needs its table too, which describes the columns
+    mov x2, x22                     // the row
+    LA x1, _Post_table
+    LSTR x0, "post"
+    bl _view_with_row               // {{ $post-&gt;title }}</code></pre>
+
+<h2 id="writable-models">Writable Models</h2>
+
+<p><code>GuestbookEntry</code> shows how to accept writes. It uses the same collection header, but the rows and the string data live in <code>.zerofill</code> storage that persists across requests:</p>
+
+<pre><code class="language-asm">.equ MAX_ENTRIES, 50
+.equ SLOT, 512
+
+.zerofill __DATA,__bss,_gb_slots,MAX_ENTRIES*SLOT,4         // string storage
+.zerofill __DATA,__bss,_gb_rows_dyn,MAX_ENTRIES*3*8,4       // row pointers
+
+_GuestbookEntry_table:
+    .quad 2, 3, _gb_fields, _gb_rows_dyn</code></pre>
+
+<p><code>_GuestbookEntry_create(name_ptr, name_len, msg_ptr, msg_len)</code> does three things:</p>
+
+<ol>
+    <li>It <strong>copies</strong> the strings into a 512-byte slot. The input slices point into the request arena, which is reset by the next request. Keeping the pointers directly is the assembly version of a use-after-free.</li>
+    <li>It moves every row down one place so the newest entry comes first, dropping the oldest once there are 50.</li>
+    <li>It writes the new row's three pointers and increments the count.</li>
+</ol>
+
+<p>Slots are reused in a ring: entry <em>n</em> uses slot <code>n % 50</code>. The entry that gets dropped is always the one whose slot is about to be overwritten.</p>
+
+<div class="callout note">
+    <strong>Note</strong>
+    <p>Storage is in memory, so restarting the server resets the guestbook. To keep data, write a model that appends to a file with <code>open</code>/<code>write</code> and loads it in <code>AppServiceProvider_boot</code>. Consider that your homework.</p>
+</div>
+
+<h2>Seeding</h2>
+
+<p><code>app/Providers/AppServiceProvider.s</code> runs once before the server starts. It's where the guestbook's two seed entries are loaded, so it plays the role of <code>DatabaseSeeder</code>:</p>
+
+<pre><code class="language-asm">FN _AppServiceProvider_boot
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    bl _GuestbookEntry_boot         // copy the seed rows into place
+    ldp x29, x30, [sp], #16
+    ret</code></pre>
+
+<nav class="docs-pager"><a href="/docs/errors">← Error Handling</a><span></span></nav>
+@endverbatim
+@endsection

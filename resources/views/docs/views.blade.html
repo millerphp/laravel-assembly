@@ -1,0 +1,83 @@
+@extends('layouts.docs')
+
+@section('title', 'Views')
+
+@section('doc')
+@verbatim
+<h1>Views</h1>
+
+<h2>Introduction</h2>
+
+<p>Writing HTML with <code>_echo_cstr</code> gets old quickly. Views keep your HTML in separate files. They live in <code>resources/views</code>, use the <code>.blade.html</code> extension, and are rendered by the <a href="/docs/blade">Blade engine</a>.</p>
+
+<pre><code class="language-blade">&lt;!-- resources/views/greeting.blade.html --&gt;
+&lt;html&gt;
+    &lt;body&gt;
+        &lt;h1&gt;Hello, {{ $name }}&lt;/h1&gt;
+    &lt;/body&gt;
+&lt;/html&gt;</code></pre>
+
+<h2>Creating and Rendering Views</h2>
+
+<pre><code class="language-asm">    LSTR x0, "name"
+    LSTR x1, "James"
+    bl _view_with_cstr              // -&gt;with('name', 'James')
+    VIEW "greeting"                 // return view('greeting')</code></pre>
+
+<p><code>VIEW "name"</code> is shorthand for loading the name into <code>x0</code> and calling <code>_view</code>. Use <code>_view</code> directly when the name is built at runtime, as <code>DocsController</code> does with <code>"docs." . $page</code>.</p>
+
+<h3>Nested View Directories</h3>
+
+<p>Dots in a view name become directory separators, as in Laravel:</p>
+
+<pre><code class="language-asm">    VIEW "posts.show"               // resources/views/posts/show.blade.html</code></pre>
+
+<h3>Checking if a View Exists</h3>
+
+<pre><code class="language-asm">    LSTR x0, "errors.404"
+    mov x1, #10                     // view names are (ptr, len) here
+    bl _view_exists                 // View::exists('errors.404')</code></pre>
+
+<div class="callout note">
+    <strong>Note</strong>
+    <p>Views are read from disk and interpreted on every request. Nothing is compiled or cached, so you can edit a template and refresh to see the change.</p>
+</div>
+
+<h2>Passing Data to Views</h2>
+
+<p>Bind data with these helpers:</p>
+
+<table>
+    <thead><tr><th>Helper</th><th>Binds</th><th>Use in Blade</th></tr></thead>
+    <tbody>
+        <tr><td><code>_view_with(name, ptr, len)</code></td><td>a string slice</td><td><code>{{ $name }}</code></td></tr>
+        <tr><td><code>_view_with_cstr(name, cstr)</code></td><td>a C string</td><td><code>{{ $name }}</code></td></tr>
+        <tr><td><code>_view_with_uint(name, n)</code></td><td>a number, formatted as a string</td><td><code>{{ $count }}</code></td></tr>
+        <tr><td><code>_view_with_collection(name, table)</code></td><td>a <a href="/docs/models">collection</a></td><td><code>@foreach($posts as $post)</code>, <code>count($posts)</code></td></tr>
+        <tr><td><code>_view_with_row(name, table, row)</code></td><td>a single model</td><td><code>{{ $post->title }}</code></td></tr>
+    </tbody>
+</table>
+
+<p>The first argument is always the variable name as a C string, without the <code>$</code>. If you bind the same name twice, the later binding wins. Variables that were never bound render as an empty string and are falsy in <code>@if</code>.</p>
+
+<p>Two macros make the common cases shorter:</p>
+
+<pre><code class="language-asm">    WITH_LIT  "title", "Welcome"    // -&gt;with('title', 'Welcome')
+    WITH_CSTR "error", x23          // -&gt;with('error', $x23)  (a C string in a register)</code></pre>
+
+<h2>Sharing Data With All Views</h2>
+
+<p>Laravel uses <code>View::share()</code> for this. Here, the kernel binds <code>$app_name</code> at the start of every request in <code>_http_handle</code>, so you can add your own shared data there:</p>
+
+<pre><code class="language-asm">    // framework/Foundation/Kernel.s, _http_handle
+    LSTR x0, "APP_NAME"
+    LSTR x1, "Laravel"
+    bl _env_or
+    mov x2, x1
+    mov x1, x0
+    LSTR x0, "app_name"
+    bl _view_with                   // View::share('app_name', ...)</code></pre>
+
+<nav class="docs-pager"><a href="/docs/responses">← Responses</a><a href="/docs/blade">Blade Templates →</a></nav>
+@endverbatim
+@endsection

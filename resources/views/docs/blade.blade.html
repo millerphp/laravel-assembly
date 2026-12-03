@@ -1,0 +1,147 @@
+@extends('layouts.docs')
+
+@section('title', 'Blade Templates')
+
+@section('doc')
+@verbatim
+<h1>Blade Templates</h1>
+
+<h2>Introduction</h2>
+
+<p>Blade is Laravel's templating engine, and this framework includes a version of it. Real Blade compiles templates to PHP. With no PHP to compile to, <code>framework/View/Blade.s</code> is an interpreter of under 1,000 lines. It reads the template and streams output straight into the response buffer.</p>
+
+<p>This page is itself a Blade template. It extends <code>layouts.docs</code>, which extends <code>layouts.app</code>, and the whole body is wrapped in <code>@verbatim</code> so the examples below aren't executed.</p>
+
+<h2>Displaying Data</h2>
+
+<pre><code class="language-blade">Hello, {{ $name }}.</code></pre>
+
+<p><code>{{ }}</code> output is <strong>always HTML-escaped</strong>: <code>&amp; &lt; &gt; " '</code> become entities, the same as <code>htmlspecialchars($v, ENT_QUOTES)</code>. Try <a href="/hello/%3Cscript%3Ealert(1)%3C%2Fscript%3E">/hello/&lt;script&gt;…</a> to see it.</p>
+
+<h3>Displaying Unescaped Data</h3>
+
+<pre><code class="language-blade">{!! $post-&gt;body !!}</code></pre>
+
+<div class="callout warning">
+    <strong>Warning</strong>
+    <p>Use <code>{!! !!}</code> only for content you trust, such as the HTML bodies of the blog posts. Never use it for user input.</p>
+</div>
+
+<h3>Expressions</h3>
+
+<p>There's no PHP inside the braces, so Blade.s supports a small fixed set of expressions:</p>
+
+<table>
+    <thead><tr><th>Expression</th><th>Result</th></tr></thead>
+    <tbody>
+        <tr><td><code>$name</code></td><td>a bound variable</td></tr>
+        <tr><td><code>$post->title</code></td><td>a field of a bound row or of the current loop variable</td></tr>
+        <tr><td><code>$loop->iteration</code>, <code>$loop->index</code></td><td>the loop position, counting from 1 / from 0</td></tr>
+        <tr><td><code>count($posts)</code></td><td>number of rows in a collection, or bytes in a string</td></tr>
+        <tr><td><code>'literal'</code></td><td>a single-quoted string</td></tr>
+    </tbody>
+</table>
+
+<p>Operators, method calls and functions other than <code>count()</code> aren't supported. Do that work in the controller and pass the result to the view.</p>
+
+<h3>Blade and JavaScript Frameworks</h3>
+
+<p>To output literal curly braces, prefix them with <code>@</code>. To output a literal directive, double the <code>@</code>:</p>
+
+<pre><code class="language-blade">Hello, @{{ name }}.          {{-- outputs: Hello, {{ name }}. --}}
+@@if                         {{-- outputs: @if --}}</code></pre>
+
+<p>For larger blocks, use <code>@verbatim</code>. Nothing inside it is processed:</p>
+
+<pre><code class="language-blade">&#64;verbatim
+    &lt;div class="container"&gt;
+        Hello, {{ name }}.
+    &lt;/div&gt;
+&#64;endverbatim</code></pre>
+
+<h3>Comments</h3>
+
+<pre><code class="language-blade">{{-- This comment will not be present in the rendered HTML --}}</code></pre>
+
+<h2>Blade Directives</h2>
+
+<h3>If Statements</h3>
+
+<pre><code class="language-blade">@if(count($entries))
+    &lt;ul&gt;...&lt;/ul&gt;
+@else
+    &lt;p&gt;No entries yet. Be the first!&lt;/p&gt;
+@endif
+
+@if(!$user)
+    &lt;a href="/login"&gt;Log in&lt;/a&gt;
+@endif</code></pre>
+
+<p>The condition is a single expression, optionally negated with <code>!</code>. Truthiness follows PHP's rules: <code>""</code>, <code>"0"</code>, unbound variables and empty collections are false, and everything else is true. <code>@if</code> blocks can be nested.</p>
+
+<h3>Loops</h3>
+
+<pre><code class="language-blade">@foreach($posts as $post)
+    &lt;li&gt;
+        &lt;span&gt;{{ $loop-&gt;iteration }}&lt;/span&gt;
+        &lt;a href="/posts/{{ $post-&gt;slug }}"&gt;{{ $post-&gt;title }}&lt;/a&gt;
+    &lt;/li&gt;
+@endforeach</code></pre>
+
+<p><code>@foreach</code> iterates over a collection. Inside the loop, <code>$post-></code> reads fields of the current row and <code>$loop</code> describes the position. Loops can be nested. The engine saves the outer <code>$loop</code> and restores it when the inner loop ends.</p>
+
+<h2>Layouts</h2>
+
+<h3>Defining a Layout</h3>
+
+<pre><code class="language-blade">&lt;!-- resources/views/layouts/app.blade.html --&gt;
+&lt;html&gt;
+    &lt;head&gt;
+        &lt;title&gt;@yield('title', 'Home') · {{ $app_name }}&lt;/title&gt;
+    &lt;/head&gt;
+    &lt;body&gt;
+        @include('partials.nav')
+
+        &lt;main&gt;
+            @yield('content')
+        &lt;/main&gt;
+    &lt;/body&gt;
+&lt;/html&gt;</code></pre>
+
+<p><code>@yield('name')</code> outputs a section. The optional second argument is the default if the child doesn't define one.</p>
+
+<h3>Extending a Layout</h3>
+
+<pre><code class="language-blade">&lt;!-- resources/views/posts/show.blade.html --&gt;
+@extends('layouts.app')
+
+@section('title', 'Blog')
+
+@section('content')
+    &lt;h1&gt;{{ $post-&gt;title }}&lt;/h1&gt;
+    {!! $post-&gt;body !!}
+@endsection</code></pre>
+
+<p>Sections can be inline (<code>@section('title', 'Blog')</code>) or blocks (<code>@section ... @endsection</code>). Layouts can extend other layouts, up to 8 levels. A section defined by a child takes precedence over the same section in its parent.</p>
+
+<h3>How It Works</h3>
+
+<ol>
+    <li><code>_view</code> loads the template and looks for <code>@extends('...')</code>.</li>
+    <li>If it finds one, it collects every <code>@section</code> in the child (skipping <code>@verbatim</code> regions), loads the parent and repeats.</li>
+    <li>When it reaches a template with no <code>@extends</code>, it renders that template. Each <code>@yield</code> renders the matching collected section, recursively.</li>
+</ol>
+
+<h2>Including Subviews</h2>
+
+<pre><code class="language-blade">@include('partials.nav')</code></pre>
+
+<p>Included views see all the variables bound for the current request.</p>
+
+<h2>What's Not Supported</h2>
+
+<p>These Blade features don't exist here yet: <code>@elseif</code>, <code>@unless</code>, <code>@isset</code>, <code>@for</code>, <code>@while</code>, <code>@forelse</code>, <code>@switch</code>, <code>@php</code>, <code>@csrf</code>, <code>@method</code>, <code>@push</code>/<code>@stack</code>, <code>@parent</code>, components and slots. Each would be a new branch in the <code>Lr_at</code> dispatch in <code>Blade.s</code>, if you'd like to add one.</p>
+
+<nav class="docs-pager"><a href="/docs/views">← Views</a><a href="/docs/errors">Error Handling →</a></nav>
+@endverbatim
+@endsection

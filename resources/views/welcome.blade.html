@@ -1,0 +1,58 @@
+@extends('layouts.app')
+
+@section('title', 'Welcome')
+
+@section('content')
+{{-- The landing page. Everything below is interpreted by framework/View/Blade.s --}}
+<section class="hero">
+    <p class="eyebrow">Laravel, ported to AArch64 assembly</p>
+    <h1>The PHP framework for web artisans,<br>without the <span class="strike">PHP</span>.</h1>
+    <p class="lead">
+        Routing, middleware, controllers, models and a Blade template engine,
+        all hand-written in assembly for Apple Silicon.
+    </p>
+    <div class="actions">
+        <a class="btn" href="/posts">Read the blog</a>
+        <a class="btn btn-ghost" href="/guestbook">Sign the guestbook</a>
+    </div>
+    <p class="stat">You are request <strong>#{{ $requests }}</strong> since the server booted.</p>
+</section>
+
+<section class="grid">
+    <div class="card">
+        <h3>Routing</h3>
+        <pre><code>Route_get "/posts/{slug}",
+    PostController, show,
+    "posts.show"</code></pre>
+        <p>Assembler macros build the route table at assemble time.</p>
+    </div>
+    <div class="card">
+        <h3>Blade</h3>
+        <pre><code>@@foreach($posts as $post)
+  @{{ $post->title }}
+@@endforeach</code></pre>
+        <p>Layouts, sections, includes, loops, conditionals and auto-escaping.</p>
+    </div>
+    <div class="card">
+        <h3>Controllers</h3>
+        <pre><code>FN _PostController_index
+    bl _Post_all
+    ...
+    VIEW "posts.index"</code></pre>
+        <p>Route params come in registers: <code>show($slug)</code> → <code>x0, x1</code>.</p>
+    </div>
+</section>
+
+<section>
+    <h2 class="section-title">Latest posts</h2>
+    <ul class="post-list">
+    @foreach($posts as $post)
+        <li>
+            <span class="num">{{ $loop->iteration }}</span>
+            <a href="/posts/{{ $post->slug }}">{{ $post->title }}</a>
+            <span class="muted">{{ $post->date }}</span>
+        </li>
+    @endforeach
+    </ul>
+</section>
+@endsection

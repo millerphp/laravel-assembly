@@ -1,0 +1,36 @@
+@extends('layouts.app')
+
+@section('title', 'About')
+
+@section('content')
+<article class="prose">
+    <h1>About {{ $app_name }}</h1>
+    <p>
+        This site runs on a from-scratch port of Laravel's request lifecycle to
+        AArch64 assembly. It targets macOS on Apple Silicon and talks to the
+        kernel only through <code>libSystem</code>. There is no C, no PHP and no
+        <code>malloc</code>.
+    </p>
+
+    <h2>The framework</h2>
+    <table>
+        <thead><tr><th>Laravel</th><th>Here</th><th>What it does</th></tr></thead>
+        <tbody>
+            <tr><td>Foundation\Http\Kernel</td><td><code>framework/Foundation/Kernel.s</code></td><td>socket server, middleware pipeline, static files, request log</td></tr>
+            <tr><td>Http\Request</td><td><code>framework/Http/Request.s</code></td><td>request line, headers, Content-Length body, <code>input()</code></td></tr>
+            <tr><td>Http\Response</td><td><code>framework/Http/Response.s</code></td><td>status, headers, redirects, <code>abort()</code>, JSON</td></tr>
+            <tr><td>Routing\Router</td><td><code>framework/Routing/Router.s</code></td><td><code>{param}</code> matching, 404/405, <code>route:list</code></td></tr>
+            <tr><td>View (Blade)</td><td><code>framework/View/Blade.s</code></td><td>the template engine</td></tr>
+            <tr><td>Support\Env</td><td><code>framework/Support/Env.s</code></td><td><code>.env</code> loading</td></tr>
+            <tr><td>Support\Str</td><td><code>framework/Support/Str.s</code></td><td>string, number and URL primitives</td></tr>
+        </tbody>
+    </table>
+
+    <h2>Live numbers</h2>
+    <ul>
+        <li>Uptime: <strong>{{ $uptime }}</strong> seconds</li>
+        <li>Requests served: <strong>{{ $requests }}</strong></li>
+        <li>Try <a href="/hello/Artisan">/hello/Artisan</a>, or a route that does not exist: <a href="/nope">/nope</a></li>
+    </ul>
+</article>
+@endsection

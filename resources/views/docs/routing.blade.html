@@ -1,0 +1,139 @@
+@extends('layouts.docs')
+
+@section('title', 'Routing')
+
+@section('doc')
+@verbatim
+<h1>Routing</h1>
+
+<h2>Basic Routing</h2>
+
+<p>Routes are defined in <code>routes/web.s</code>. A route has a URI, a controller, an action and an optional name:</p>
+
+<pre><code class="language-asm">.include "laravel.inc"
+
+ROUTES_BEGIN
+
+Route_get  "/",              HomeController,      index,  "home"
+Route_get  "/posts",         PostController,      index,  "posts.index"
+Route_get  "/posts/{slug}",  PostController,      show,   "posts.show"
+Route_post "/guestbook",     GuestbookController, store,  "guestbook.store"
+
+ROUTES_END</code></pre>
+
+<p>Compare it with what you'd write in Laravel:</p>
+
+<pre><code class="language-php">Route::get('/posts/{slug}', [PostController::class, 'show'])-&gt;name('posts.show');</code></pre>
+
+<p>The action is a symbol. <code>PostController, show</code> refers to the function <code>_PostController_show</code>, which you write in <code>app/Http/Controllers/PostController.s</code>. If that function doesn't exist, the <strong>linker</strong> fails, so a route to a missing controller can't make it into the binary.</p>
+
+<h3>Available Router Methods</h3>
+
+<pre><code class="language-asm">Route_get    "/uri", Controller, action, "name"
+Route_post   "/uri", Controller, action, "name"
+Route_put    "/uri", Controller, action, "name"
+Route_delete "/uri", Controller, action, "name"</code></pre>
+
+<div class="callout note">
+    <strong>Note</strong>
+    <p>HTML forms can only send <code>GET</code> and <code>POST</code>, and there's no <code>@method('PUT')</code> spoofing. <code>Route_put</code> and <code>Route_delete</code> are for API clients that send those verbs directly.</p>
+</div>
+
+<h3 id="the-route-table">The Route Table</h3>
+
+<p>Laravel builds its route collection at runtime. Here, each <code>Route_*</code> line is a macro that the assembler expands into a 40-byte record in the <code>__DATA</code> segment, plus four C strings:</p>
+
+<pre><code class="language-asm">.macro ROUTE_ENTRY method, uri, ctrl, meth, name
+    .section __TEXT,__cstring,cstring_literals
+l_rm_\@: .asciz "\method"
+l_ru_\@: .asciz "\uri"
+l_ra_\@: .asciz "\ctrl@\meth"          // "PostController@show", for route:list
+l_rn_\@: .asciz "\name"
+    .section __DATA,__data
+    .quad l_rm_\@, l_ru_\@, _\ctrl\()_\meth, l_ra_\@, l_rn_\@
+    .text
+.endm</code></pre>
+
+<table>
+    <thead><tr><th>Offset</th><th>Field</th></tr></thead>
+    <tbody>
+        <tr><td><code>+0</code></td><td>method (C string)</td></tr>
+        <tr><td><code>+8</code></td><td>URI pattern (C string)</td></tr>
+        <tr><td><code>+16</code></td><td>handler address</td></tr>
+        <tr><td><code>+24</code></td><td>action, <code>"Controller@method"</code></td></tr>
+        <tr><td><code>+32</code></td><td>route name</td></tr>
+    </tbody>
+</table>
+
+<p><code>ROUTES_END</code> adds an all-zero record that marks the end of the table. When the program starts, the route table already exists, with nothing to register.</p>
+
+<h2>Route Parameters</h2>
+
+<h3>Required Parameters</h3>
+
+<p>Use <code>{braces}</code> to capture a URI segment. The router passes captured values to your action <strong>as arguments, in registers</strong>, one <code>(ptr, len)</code> pair per parameter:</p>
+
+<pre><code class="language-asm">Route_get "/hello/{name}", PageController, hello, "hello"</code></pre>
+
+<pre><code class="language-asm">// public function hello(string $name)
+FN _PageController_hello
+    ENTER
+    mov x2, x1                      // $name length
+    mov x1, x0                      // $name pointer
+    LSTR x0, "name"
+    bl _view_with                   // -&gt;with('name', $name)
+    VIEW "hello"
+    LEAVE</code></pre>
+
+<p>With more than one parameter, the pairs follow in order: the first is in <code>x0</code>/<code>x1</code>, the second in <code>x2</code>/<code>x3</code>, the third in <code>x4</code>/<code>x5</code>, the fourth in <code>x6</code>/<code>x7</code>. That's four at most.</p>
+
+<pre><code class="language-asm">Route_get "/users/{user}/posts/{post}", UserPostController, show, "users.posts.show"
+
+FN _UserPostController_show         // show($user, $post)
+    ENTER
+    mov x19, x0                     // $user ptr
+    mov x20, x1                     // $user len
+    mov x21, x2                     // $post ptr
+    mov x22, x3                     // $post len
+    ...</code></pre>
+
+<h3>Accessing Parameters by Name</h3>
+
+<p>You can also look a parameter up by name from anywhere during the request, like <code>$request->route('slug')</code>:</p>
+
+<pre><code class="language-asm">    LSTR x0, "slug"
+    bl _route_param                 // x0 = ptr (0 if missing), x1 = len</code></pre>
+
+<h3>Matching Rules</h3>
+
+<ul>
+    <li>A parameter matches one or more bytes up to the next <code>/</code>. Empty segments never match.</li>
+    <li>Matching runs on the <strong>raw</strong> path. Parameter values are percent-decoded <em>after</em> a route matches, so <code>/hello/a%2Fb</code> matches <code>/hello/{name}</code> with <code>name = "a/b"</code>.</li>
+    <li>The query string isn't part of matching. Read it with <a href="/docs/requests"><code>_request_input</code></a>.</li>
+    <li>Optional parameters (<code>{id?}</code>) and regular-expression constraints are not supported. Validate in your controller, as <code>DocsController</code> does with its <code>[a-z-]</code> check.</li>
+</ul>
+
+<h2>Route Resolution</h2>
+
+<p>The router checks routes <strong>in file order</strong> and the first match wins. Then:</p>
+
+<ul>
+    <li><code>GET</code> routes also answer <code>HEAD</code>. The response has the same headers and no body.</li>
+    <li>If the URI matched a route registered for a different method, the response is <code>405 Method Not Allowed</code>.</li>
+    <li>If no route matched a <code>GET</code>/<code>HEAD</code>, the kernel tries to serve <code>public/{path}</code>.</li>
+    <li>Otherwise the response is <code>404 Not Found</code>, rendered with <code>errors/404.blade.html</code>.</li>
+</ul>
+
+<h2>Named Routes</h2>
+
+<p>Route names appear in <code>route:list</code> and make your routes file easier to read. There is no <code>route('posts.show', $post)</code> URL generator; write URLs directly in your Blade templates:</p>
+
+<pre><code class="language-blade">&lt;a href="/posts/{{ $post-&gt;slug }}"&gt;{{ $post-&gt;title }}&lt;/a&gt;</code></pre>
+
+<h2>Listing Your Routes</h2>
+
+<pre><code class="language-shell">./artisan route:list</code></pre>
+
+<nav class="docs-pager"><a href="/docs/assembly">← Assembly for PHP Developers</a><a href="/docs/middleware">Middleware →</a></nav>
+@endverbatim
+@endsection

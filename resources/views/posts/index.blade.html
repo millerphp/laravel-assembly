@@ -1,0 +1,19 @@
+@extends('layouts.app')
+
+@section('title', 'Blog')
+
+@section('content')
+<h1>The Blog</h1>
+<p class="muted">{{ count($posts) }} posts, served from <code>App\Models\Post</code>.</p>
+
+<div class="posts">
+@foreach($posts as $post)
+    <article class="card post">
+        <p class="muted">{{ $post->date }} · by {{ $post->author }}</p>
+        <h2><a href="/posts/{{ $post->slug }}">{{ $post->title }}</a></h2>
+        <p>{{ $post->excerpt }}</p>
+        <a class="more" href="/posts/{{ $post->slug }}">Read more →</a>
+    </article>
+@endforeach
+</div>
+@endsection

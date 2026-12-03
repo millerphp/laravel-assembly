@@ -1,0 +1,125 @@
+@extends('layouts.docs')
+
+@section('title', 'Assembly for PHP Developers')
+
+@section('doc')
+@verbatim
+<h1>Assembly for PHP Developers</h1>
+
+<p class="lead">You already know how to build web apps. This page covers the arm64 you need to read and write Laravel/Assembly code.</p>
+
+<h2>Registers Are Your Variables</h2>
+
+<p>A function has no <code>$variables</code>. It has 31 general-purpose 64-bit registers. <code>x0</code> through <code>x30</code> are the 64-bit names; <code>w0</code> through <code>w30</code> are the low 32 bits of the same registers. The Apple arm64 ABI assigns each register a role:</p>
+
+<table>
+    <thead><tr><th>Registers</th><th>Role</th><th>PHP equivalent</th></tr></thead>
+    <tbody>
+        <tr><td><code>x0</code> – <code>x7</code></td><td>Arguments and return values</td><td><code>function f($a, $b)</code>, <code>return</code></td></tr>
+        <tr><td><code>x9</code> – <code>x15</code></td><td>Scratch. Any call can overwrite them.</td><td>temporaries in an expression</td></tr>
+        <tr><td><code>x19</code> – <code>x28</code></td><td>Callee-saved. They survive calls if you save and restore them.</td><td>your local variables</td></tr>
+        <tr><td><code>x29</code> / <code>x30</code></td><td>Frame pointer / link register (return address)</td><td>the call stack</td></tr>
+        <tr><td><code>sp</code></td><td>Stack pointer, always 16-byte aligned</td><td>none</td></tr>
+        <tr><td><code>x18</code></td><td><strong>Reserved by Apple. Never touch it.</strong></td><td>none</td></tr>
+    </tbody>
+</table>
+
+<h2>Functions</h2>
+
+<p>A function is a label. You call it with <code>bl</code> (branch with link), which puts the return address in <code>x30</code>, and return with <code>ret</code>. The framework's <code>FN</code>, <code>ENTER</code> and <code>LEAVE</code> macros handle the boilerplate:</p>
+
+<pre><code class="language-asm">// function greet(string $name): void
+FN _greet
+    ENTER                           // save x29, x30 and x19..x28 (96 bytes)
+    mov x19, x0                     // keep $name in callee-saved registers
+    mov x20, x1                     // because the calls below overwrite x0..x15
+    LSTR x0, "Hello, "
+    bl _echo_cstr
+    mov x0, x19
+    mov x1, x20
+    bl _echo_e                      // echo e($name)
+    LEAVE                           // restore everything and ret</code></pre>
+
+<p><code>ENTER</code> always saves all ten callee-saved registers. That costs a few nanoseconds per call and saves you from having to track which ones each function uses. Symbol names start with an underscore because Mach-O expects that for C-visible symbols.</p>
+
+<h2>Strings Are Slices</h2>
+
+<p>PHP strings carry their own length. Here a string is usually a <strong>slice</strong>: a pointer in one register and a length in the next, as in <code>(x0, x1)</code>. Functions that return strings return a slice in <code>x0</code> and <code>x1</code>. Literals in your code are NUL-terminated <strong>C strings</strong>, and their names end in <code>_cstr</code>:</p>
+
+<pre><code class="language-asm">    LSTR x2, "posts"                // x2 = address of "posts\0" in __cstring
+    bl _slice_eq_cstr               // (x0,x1) === "posts" ?  x0 = 1 / 0</code></pre>
+
+<table>
+    <thead><tr><th>PHP</th><th>Laravel/Assembly</th></tr></thead>
+    <tbody>
+        <tr><td><code>strlen($s)</code></td><td><code>_str_len(cstr)</code>, or keep the length you already have</td></tr>
+        <tr><td><code>$a === 'b'</code></td><td><code>_slice_eq_cstr(ptr, len, cstr)</code></td></tr>
+        <tr><td><code>str_starts_with</code> / <code>str_ends_with</code></td><td><code>_slice_starts_cstr</code> / <code>_slice_ends_cstr</code></td></tr>
+        <tr><td><code>strpos($h, $n)</code></td><td><code>_mem_find_cstr(ptr, len, cstr)</code> → index or <code>-1</code></td></tr>
+        <tr><td><code>strpos($h, '/')</code></td><td><code>_mem_chr(ptr, len, byte)</code></td></tr>
+        <tr><td><code>trim($s)</code></td><td><code>_trim(ptr, len)</code> → slice</td></tr>
+        <tr><td><code>(int) $s</code></td><td><code>_parse_uint(ptr, len)</code> → <code>x0</code> value, <code>x1</code> ok</td></tr>
+        <tr><td><code>(string) $n</code></td><td><code>_uint_to_str(n, buf)</code> → length</td></tr>
+        <tr><td><code>urldecode($s)</code></td><td><code>_url_decode(ptr, len)</code> → slice in the arena</td></tr>
+    </tbody>
+</table>
+
+<h2>Control Flow</h2>
+
+<p>There are no braces. You compare, then branch. Numeric labels like <code>1:</code> can be reused anywhere; <code>1f</code> means the next <code>1:</code> forward and <code>1b</code> the nearest one backward.</p>
+
+<pre><code class="language-asm">// if ($len === 0) { return; }
+    cbz x1, 9f
+
+// if ($n &gt; 40) { ... }
+    cmp x1, #40
+    b.hi 5f                         // unsigned "higher"
+
+// foreach (range(0, $count - 1) as $i)
+    mov x21, #0
+1:  cmp x21, x22
+    b.hs 2f                         // $i &gt;= $count: done
+    ...                             // loop body
+    add x21, x21, #1
+    b 1b
+2:</code></pre>
+
+<p>The condition suffixes you'll use most often: <code>eq</code>, <code>ne</code>, <code>lo</code>/<code>hs</code>/<code>hi</code>/<code>ls</code> (unsigned), <code>lt</code>/<code>ge</code>/<code>gt</code>/<code>le</code> (signed). <code>tbnz x0, #63, label</code> branches when <code>x0</code> is negative. It's the idiom for "returned <code>-1</code>".</p>
+
+<h2>Globals and Addresses</h2>
+
+<p>Code is position-independent, so you can't load a 64-bit address directly. Instead you combine the 4&nbsp;KiB page address (<code>adrp</code>) with an offset. The macros do this for you:</p>
+
+<pre><code class="language-asm">    LA  x0, _Post_table             // x0 = &amp;_Post_table
+    LDG x1, _requests_served        // x1 = $requests_served
+    STG x1, _requests_served, x9    // $requests_served = x1 (x9 is clobbered)
+    LSTR x2, "hello"                // x2 = "hello" (stored in __cstring)</code></pre>
+
+<h2 id="memory">Memory</h2>
+
+<ul>
+    <li>Need scratch memory for this request? Call <code>_arena_alloc(size)</code>. It returns a pointer, or 0 if the arena is full. It's freed for you when the request ends.</li>
+    <li>Need to copy a slice? Use <code>_arena_dup(ptr, len)</code>. It returns a NUL-terminated copy.</li>
+    <li>Need data that survives across requests? Declare static storage with <code>.zerofill</code> or <code>.space</code> and copy into it yourself.</li>
+</ul>
+
+<h2>Debugging</h2>
+
+<p><code>dd()</code> doesn't exist here, but <code>lldb</code> does:</p>
+
+<pre><code class="language-shell">lldb ./bin/laravel -- serve
+(lldb) breakpoint set -n PostController_show
+(lldb) run
+# ...request /posts/hello-world in your browser...
+(lldb) register read x0 x1
+(lldb) memory read --format c --count 11 $x0
+(lldb) disassemble --frame</code></pre>
+
+<div class="callout note">
+    <strong>Tip</strong>
+    <p>When something crashes, the cause is usually one of three things: a value kept in <code>x0</code>–<code>x15</code> across a <code>bl</code>, a misaligned <code>sp</code>, or a mismatched <code>ENTER</code>/<code>LEAVE</code>. Check those first.</p>
+</div>
+
+<nav class="docs-pager"><a href="/docs/lifecycle">← Request Lifecycle</a><a href="/docs/routing">Routing →</a></nav>
+@endverbatim
+@endsection

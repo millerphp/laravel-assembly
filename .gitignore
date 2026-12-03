@@ -1,0 +1,4 @@
+/build
+/bin/laravel
+/storage/framework/down
+.env

@@ -1,0 +1,12 @@
+@extends('layouts.app')
+
+@section('title', 'Blog')
+
+@section('content')
+<article class="prose">
+    <a class="back" href="/posts">← All posts</a>
+    <h1>{{ $post->title }}</h1>
+    <p class="muted">{{ $post->date }} · by {{ $post->author }}</p>
+    {!! $post->body !!}
+</article>
+@endsection

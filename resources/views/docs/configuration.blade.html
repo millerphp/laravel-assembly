@@ -1,0 +1,91 @@
+@extends('layouts.docs')
+
+@section('title', 'Configuration')
+
+@section('doc')
+@verbatim
+<h1>Configuration</h1>
+
+<h2>Introduction</h2>
+
+<p>Laravel/Assembly reads its configuration from a <code>.env</code> file in the project root when the binary boots. The format is the one you already know from phpdotenv:</p>
+
+<pre><code class="language-ini">APP_NAME="Laravel/Assembly"
+APP_ENV=local
+APP_HOST=127.0.0.1
+APP_PORT=8000</code></pre>
+
+<p>The loader in <code>framework/Support/Env.s</code> handles <code>KEY=VALUE</code> lines, <code>#</code> comments, surrounding whitespace, and values wrapped in double quotes. It does not handle variable interpolation, multi-line values, or <code>export</code> prefixes.</p>
+
+<h3>Environment Variables Win</h3>
+
+<p>As in Laravel, real environment variables take precedence over <code>.env</code>. Lookups call <code>getenv()</code> first and read the file only if that returns nothing. This is how <code>./artisan serve --port=9000</code> works: it exports <code>APP_PORT</code> before starting the binary.</p>
+
+<pre><code class="language-shell">APP_PORT=9000 ./bin/laravel serve
+./artisan serve --port=9000 --host=0.0.0.0</code></pre>
+
+<h3>Available Options</h3>
+
+<table>
+    <thead><tr><th>Key</th><th>Default</th><th>Purpose</th></tr></thead>
+    <tbody>
+        <tr><td><code>APP_NAME</code></td><td><code>Laravel</code></td><td>Shared with every view as <code>$app_name</code>, and returned by <code>/api/status</code>.</td></tr>
+        <tr><td><code>APP_PORT</code></td><td><code>8000</code></td><td>TCP port to listen on.</td></tr>
+        <tr><td><code>APP_HOST</code></td><td><code>127.0.0.1</code></td><td>Set to <code>0.0.0.0</code> to listen on all interfaces. Any other value means loopback.</td></tr>
+        <tr><td><code>APP_ENV</code></td><td>none</td><td>Not used by the framework. Read it yourself with <code>_env</code> if you need it.</td></tr>
+    </tbody>
+</table>
+
+<h2>Accessing Configuration Values</h2>
+
+<p>Use <code>_env</code> to read a value. It takes a key as a C string and returns a <em>slice</em>: a pointer in <code>x0</code> and a length in <code>x1</code>. If the key isn't set, <code>x0</code> is zero.</p>
+
+<pre><code class="language-asm">    LSTR x0, "APP_ENV"
+    bl _env                         // env('APP_ENV')
+    cbz x0, 1f                      // not set
+    LSTR x2, "production"
+    bl _slice_eq_cstr               // === 'production' ?
+    cbnz x0, 2f
+1:  ...</code></pre>
+
+<p>Use <code>_env_or</code> to fall back to a default, like <code>env('APP_NAME', 'Laravel')</code>:</p>
+
+<pre><code class="language-asm">    LSTR x0, "APP_NAME"
+    LSTR x1, "Laravel"
+    bl _env_or                      // x0 = ptr, x1 = len
+    bl _echo_json                   // e.g. write it into a JSON response</code></pre>
+
+<div class="callout note">
+    <strong>Note</strong>
+    <p>Values returned by <code>_env</code> point into a static buffer that lives as long as the process, so you can keep them across requests. Most other strings you get during a request live in the request arena and are gone once the response is sent. See <a href="/docs/assembly#memory">Memory</a>.</p>
+</div>
+
+<h2>Compile-Time Limits</h2>
+
+<p>Some settings belong in the binary rather than <code>.env</code>. They're <code>.equ</code> constants; change one and run <code>make</code>.</p>
+
+<table>
+    <thead><tr><th>Constant</th><th>Value</th><th>File</th></tr></thead>
+    <tbody>
+        <tr><td><code>ARENA_SIZE</code></td><td>8 MiB</td><td><code>Support/Memory.s</code>, per-request scratch memory</td></tr>
+        <tr><td><code>REQ_CAP</code></td><td>64 KiB</td><td><code>Http/Request.s</code>, max request size (headers + body)</td></tr>
+        <tr><td><code>RES_CAP</code></td><td>2 MiB</td><td><code>Http/Response.s</code>, max response body</td></tr>
+        <tr><td><code>MAX_PARAMS</code></td><td>4</td><td><code>Routing/Router.s</code>, route parameters per route</td></tr>
+        <tr><td><code>MAX_VARS</code></td><td>64</td><td><code>View/Blade.s</code>, view variables per request</td></tr>
+        <tr><td><code>MAX_SECTIONS</code></td><td>32</td><td><code>View/Blade.s</code>, sections per render</td></tr>
+        <tr><td><code>_recv_timeout</code></td><td>5 s</td><td><code>Foundation/Kernel.s</code>, socket read timeout</td></tr>
+    </tbody>
+</table>
+
+<h2>Maintenance Mode</h2>
+
+<p>When the file <code>storage/framework/down</code> exists, every request gets a <code>503</code> that renders <code>errors/503.blade.html</code>. Create and remove the file with Artisan:</p>
+
+<pre><code class="language-shell">./artisan down
+./artisan up</code></pre>
+
+<p>The <code>PreventRequestsDuringMaintenance</code> middleware checks for the file on every request, so the change applies immediately and you don't need to restart the server.</p>
+
+<nav class="docs-pager"><a href="/docs/installation">← Installation</a><a href="/docs/structure">Directory Structure →</a></nav>
+@endverbatim
+@endsection

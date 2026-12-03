@@ -1,0 +1,38 @@
+@extends('layouts.app')
+
+@section('title', 'Guestbook')
+
+@section('content')
+<h1>Guestbook</h1>
+
+@if($flash)
+    <div class="alert alert-success">{{ $flash }}</div>
+@endif
+
+@if($error)
+    <div class="alert alert-error">{{ $error }}</div>
+@endif
+
+<form method="POST" action="/guestbook" class="card form">
+    <label>Name
+        <input type="text" name="name" value="{{ $old_name }}" maxlength="40" placeholder="Taylor">
+    </label>
+    <label>Message
+        <textarea name="message" rows="3" maxlength="280" placeholder="Say something nice (HTML is escaped)">{{ $old_message }}</textarea>
+    </label>
+    <button class="btn" type="submit">Sign</button>
+</form>
+
+@if(count($entries))
+    <ul class="entries">
+    @foreach($entries as $entry)
+        <li class="card">
+            <div class="entry-head"><strong>{{ $entry->name }}</strong><span class="muted">{{ $entry->number }}</span></div>
+            <p>{{ $entry->message }}</p>
+        </li>
+    @endforeach
+    </ul>
+@else
+    <p class="muted">No entries yet. Be the first!</p>
+@endif
+@endsection

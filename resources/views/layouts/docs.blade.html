@@ -1,0 +1,43 @@
+@extends('layouts.app')
+
+@section('main_class', 'wide')
+
+@section('content')
+<div class="docs">
+    <aside class="docs-nav">
+        <div class="docs-version">v1.0 · arm64</div>
+
+        <h4>Getting Started</h4>
+        <a class="{{ $nav_installation }}" href="/docs/installation">Installation</a>
+        <a class="{{ $nav_configuration }}" href="/docs/configuration">Configuration</a>
+        <a class="{{ $nav_structure }}" href="/docs/structure">Directory Structure</a>
+        <a class="{{ $nav_artisan }}" href="/docs/artisan">Artisan Console</a>
+
+        <h4>Architecture Concepts</h4>
+        <a class="{{ $nav_lifecycle }}" href="/docs/lifecycle">Request Lifecycle</a>
+        <a class="{{ $nav_assembly }}" href="/docs/assembly">Assembly for PHP Developers</a>
+
+        <h4>The Basics</h4>
+        <a class="{{ $nav_routing }}" href="/docs/routing">Routing</a>
+        <a class="{{ $nav_middleware }}" href="/docs/middleware">Middleware</a>
+        <a class="{{ $nav_controllers }}" href="/docs/controllers">Controllers</a>
+        <a class="{{ $nav_requests }}" href="/docs/requests">Requests &amp; Validation</a>
+        <a class="{{ $nav_responses }}" href="/docs/responses">Responses</a>
+        <a class="{{ $nav_views }}" href="/docs/views">Views</a>
+        <a class="{{ $nav_blade }}" href="/docs/blade">Blade Templates</a>
+        <a class="{{ $nav_errors }}" href="/docs/errors">Error Handling</a>
+
+        <h4>Database</h4>
+        <a class="{{ $nav_models }}" href="/docs/models">Models</a>
+    </aside>
+
+    <article class="docs-body prose" id="docs-body">
+        @yield('doc')
+    </article>
+
+    <aside class="docs-toc">
+        <div id="docs-toc"></div>
+    </aside>
+</div>
+<script src="/js/docs.js"></script>
+@endsection

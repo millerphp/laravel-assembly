@@ -1,0 +1,45 @@
+#!/bin/sh
+# Artisan for Laravel/Assembly. The real work happens in bin/laravel (arm64 asm).
+cd "$(dirname "$0")" || exit 1
+
+build() { make -s >/dev/null || { echo "Build failed"; exit 1; }; }
+
+case "$1" in
+  serve)
+    shift
+    for arg in "$@"; do
+      case "$arg" in
+        --port=*) export APP_PORT="${arg#--port=}" ;;
+        --host=*) export APP_HOST="${arg#--host=}" ;;
+      esac
+    done
+    build && exec ./bin/laravel serve ;;
+  route:list)
+    build && exec ./bin/laravel route:list ;;
+  down)
+    mkdir -p storage/framework && touch storage/framework/down
+    printf '\n  \033[37;44m INFO \033[0m Application is now in maintenance mode.\n\n' ;;
+  up)
+    rm -f storage/framework/down
+    printf '\n  \033[37;44m INFO \033[0m Application is now live.\n\n' ;;
+  build)
+    make ;;
+  about)
+    build
+    printf '\n  \033[32mEnvironment\033[0m\n'
+    printf '  Application Name ......... %s\n' "$(grep '^APP_NAME' .env | cut -d= -f2- | tr -d '"')"
+    printf '  Framework ................ Laravel/Assembly 1.0.0\n'
+    printf '  Architecture ............. %s\n' "$(uname -m)"
+    printf '  PHP Version .............. none\n'
+    printf '  Binary size .............. %s bytes\n' "$(stat -f %z bin/laravel)"
+    printf '  Lines of assembly ........ %s\n\n' "$(cat $(find framework app routes -name '*.s') | wc -l | tr -d ' ')" ;;
+  *)
+    printf '\n  Laravel/Assembly Framework \033[32m1.0.0\033[0m\n\n'
+    printf '  \033[33mUsage:\033[0m ./artisan <command>\n\n'
+    printf '  \033[32mserve\033[0m        Serve the application (--port=8000 --host=127.0.0.1)\n'
+    printf '  \033[32mroute:list\033[0m   List all registered routes\n'
+    printf '  \033[32mdown\033[0m         Put the application into maintenance mode\n'
+    printf '  \033[32mup\033[0m           Bring the application out of maintenance mode\n'
+    printf '  \033[32mabout\033[0m        Display basic information about your application\n'
+    printf '  \033[32mbuild\033[0m        Assemble and link bin/laravel\n\n' ;;
+esac

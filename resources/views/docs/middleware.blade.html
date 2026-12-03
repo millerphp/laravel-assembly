@@ -1,0 +1,85 @@
+@extends('layouts.docs')
+
+@section('title', 'Middleware')
+
+@section('doc')
+@verbatim
+<h1>Middleware</h1>
+
+<h2>Introduction</h2>
+
+<p>Middleware inspects incoming requests before they reach the router. For example, the framework uses it to return a 503 page during maintenance and to strip trailing slashes from URLs.</p>
+
+<p>Each middleware is a function with no arguments that returns one of two values in <code>x0</code>:</p>
+
+<table>
+    <thead><tr><th>Return</th><th>Meaning</th><th>Laravel equivalent</th></tr></thead>
+    <tbody>
+        <tr><td><code>x0 = 0</code></td><td>Pass the request on to the next middleware or the router</td><td><code>return $next($request);</code></td></tr>
+        <tr><td><code>x0 ≠ 0</code></td><td>Stop here. You have already written a response.</td><td><code>return redirect(...)</code> / <code>abort(...)</code></td></tr>
+    </tbody>
+</table>
+
+<h2>Defining Middleware</h2>
+
+<p>This is the Laravel documentation's classic example: let the request through only if the <code>token</code> input matches, and redirect to <code>/</code> otherwise. Create <code>app/Http/Middleware/EnsureTokenIsValid.s</code>:</p>
+
+<pre><code class="language-asm">// ============================================================================
+//  App\Http\Middleware\EnsureTokenIsValid
+// ============================================================================
+.include "laravel.inc"
+
+FN _EnsureTokenIsValid
+    ENTER
+    LSTR x0, "token"
+    bl _request_input               // $request-&gt;input('token')
+    cbz x0, 1f                      // missing
+    LSTR x2, "my-secret-token"
+    bl _slice_eq_cstr
+    cbz x0, 1f                      // wrong
+    mov x0, #0                      // return $next($request);
+    LEAVE
+1:  LSTR x0, "/"
+    bl _redirect_to                 // return redirect('/');
+    mov x0, #1                      // stop the pipeline
+    LEAVE</code></pre>
+
+<p>The Makefile picks up the new file automatically.</p>
+
+<h2>Registering Middleware</h2>
+
+<p>All middleware is <strong>global</strong>. It runs on every request, in order, before routing. The stack is a zero-terminated list of function pointers in <code>app/Http/Kernel.s</code>:</p>
+
+<pre><code class="language-asm">.section __DATA,__const
+.p2align 3
+.globl _app_middleware
+_app_middleware:
+    .quad _PreventRequestsDuringMaintenance
+    .quad _RedirectTrailingSlash
+    .quad _EnsureTokenIsValid       // add yours here
+    .quad 0</code></pre>
+
+<p>To limit middleware to some routes, check the path yourself at the top of the function:</p>
+
+<pre><code class="language-asm">    LDG x0, _req_path
+    LDG x1, _req_path_len
+    LSTR x2, "/admin"
+    bl _slice_starts_cstr
+    cbz x0, Lpass                   // not an /admin URL: let it through</code></pre>
+
+<h2>Included Middleware</h2>
+
+<h3>PreventRequestsDuringMaintenance</h3>
+<p>If <code>storage/framework/down</code> exists, calls <code>abort(503)</code> and stops. <code>./artisan down</code> and <code>./artisan up</code> create and remove the file.</p>
+
+<h3>RedirectTrailingSlash</h3>
+<p>Sends <code>301</code> from <code>/posts/</code> to <code>/posts</code>, keeping the query string. Laravel's default <code>.htaccess</code> does the same, so it's here too.</p>
+
+<div class="callout note">
+    <strong>Note</strong>
+    <p>Middleware runs only <em>before</em> the controller. There is no "after" middleware, but because the response is plain global state (<code>_res_status</code>, the body buffer), the kernel is the natural place to add a hook if you need one.</p>
+</div>
+
+<nav class="docs-pager"><a href="/docs/routing">← Routing</a><a href="/docs/controllers">Controllers →</a></nav>
+@endverbatim
+@endsection
