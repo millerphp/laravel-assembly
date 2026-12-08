@@ -15,7 +15,8 @@ uses no PHP, no C and no `malloc`.
 ./artisan route:list       # printed by the asm binary itself
 ./artisan down / up        # maintenance mode (503 via middleware)
 ./artisan about
-./artisan test             # start the server and run tests/smoke.sh against it
+./artisan test             # build, then run tests/smoke.sh against the binary
+bin/laravel-<os>-<arch> view:render welcome   # render one view to stdout (no server)
 ```
 
 ## Building
@@ -51,7 +52,15 @@ framework/                     "Illuminate", in assembly
   Http/Response.*.s            status/headers, echo + htmlspecialchars, JSON, redirect(), abort()
   Http/Middleware.*.s          PreventRequestsDuringMaintenance, RedirectTrailingSlash
   Routing/Router.*.s           {param} matching, 404/405, HEAD→GET, route:list
-  View/Blade.*.s               Blade template engine
+  View/Blade.*.s               Blade renderer: directives, layouts/sections/stacks, includes, scope
+  View/Expression.*.s          PHP expression parser + evaluator ({{ }}, @if, @php, ...)
+  View/Helpers.*.s             whitelisted PHP functions + Str:: helpers, $loop/$attributes/$slot methods
+  View/Components.*.s          <x-...> components: tags, attribute bag, slots, @props/@aware
+  View/directives.s            directive name -> handler table (shared)
+  View/functions.s             PHP function name -> handler table (shared)
+  View/ENGINE.md               internals: value model, ABI, the contract between these files
+  include/view.inc             value types and memory layouts (shared)
+  Support/Value.*.s            PHP values: arrays (ordered maps), ==/===/<=>, casts, json_encode
   Support/{Str,Memory,Env}.*.s strings, per-request bump arena, file I/O, .env loader
 app/
   Http/Kernel.s                global middleware stack (shared)
@@ -59,11 +68,15 @@ app/
   Models/Post.*.s              Post::all() / where('slug')
   Models/GuestbookEntry.*.s    in-memory ring buffer (50 rows)
   Providers/AppServiceProvider.*.s
+  View/components.s            class components: tag name -> asm handler (shared)
+  View/Components/*.*.s        the handlers (Greeting)
 database/
   schema.inc                   table shapes shared by models and data
   tables/{posts,guestbook_entries}.s   the "database": static rows + seed data (shared)
 routes/web.s                   the routes (shared)
 tests/smoke.sh                 black-box HTTP tests for any built binary
+tests/diff.sh                  arm64 vs x86_64: same requests, byte-identical responses
+tests/blade/                   Blade conformance: cases/, expected/ (from real Blade), oracle/, run.sh
 resources/views/**.blade.html  templates (re-read every request, so no rebuild needed)
 public/                        static assets
 ```
@@ -101,18 +114,58 @@ FN _PostController_show
     LEAVE
 ```
 
-Helpers: `_view_with`, `_view_with_cstr`, `_view_with_uint`, `_view_with_collection`,
-`_view_with_row`, `_request_input`, `_route_param`, `_redirect`, `_abort`,
-`_response_status`, `_response_json`, `_echo*`.
+Helpers: `_view_with`, `_view_with_cstr`, `_view_with_uint`, `_view_with_int`,
+`_view_with_bool`, `_view_with_value`, `_view_with_collection`, `_view_with_row`,
+`_request_input`, `_route_param`, `_redirect`, `_abort`, `_response_status`,
+`_response_json`, `_echo*`.
 
 ## Blade support
 
-`{{ }}` (escaped), `{!! !!}`, `{{-- --}}`, `@{{`, `@@`, `@extends`, `@section`
-(block and inline), `@yield` (with default), `@include`, nested `@foreach` with
-`$loop->iteration` / `$loop->index`, nested `@if` / `@else` / `@endif` with `!`,
-`$model->field`, `count($x)`, `'literals'` and `@verbatim`. Dotted view names map to
-directories (`posts.show` → `resources/views/posts/show.blade.html`). Error pages
-come from `resources/views/errors/<code>.blade.html`.
+The goal is a feature-for-feature Blade replica, checked byte for byte against
+real Blade (`illuminate/view`): every template in `tests/blade/views/cases/` is
+rendered by both, and `tests/blade/run.sh` diffs the results.
+
+- **Echoes:** `{{ }}` (escaped), `{!! !!}`, `{{-- --}}`, `@{{`, `@@`, `@verbatim`.
+- **Expressions:** a PHP subset: variables, `->` / `?->` / `[]`, string (with
+  interpolation), int, bool, null and array literals, `(object)` and other casts,
+  every operator with PHP 8 precedence (`??`, `?:`, `<=>`, `**`, `++`/`--`, …),
+  assignment, `isset`/`empty`, and about 65 whitelisted functions (`count`,
+  `implode`, `json_encode`, `number_format`, `sprintf`, `Str::limit`, `Str::slug`, …).
+  Integers only: there are no floats.
+- **Control flow:** `@if/@elseif/@else`, `@unless`, `@isset`, `@empty`, `@switch/@case`,
+  `@for`, `@foreach` (with keys and `$loop`, including `parent`), `@forelse`,
+  `@while`, `@break`/`@continue` (with conditions), `@php`/`@endphp`, `@php(...)`,
+  `@env`, `@production`, `@once`.
+- **Attributes:** `@class`, `@style`, `@checked`, `@selected`, `@disabled`,
+  `@readonly`, `@required`, `@json`.
+- **Layouts:** `@extends` (nested), `@section`/`@endsection`/`@show`/`@stop`/`@append`/`@overwrite`,
+  `@parent`, `@yield` (with default), `@hasSection`, `@sectionMissing`, `@push`/`@prepend`/`@stack`,
+  `@pushOnce`/`@prependOnce`/`@pushIf`, `@fragment`.
+- **Includes:** `@include`, `@includeIf`, `@includeWhen`, `@includeUnless`,
+  `@includeFirst` (with data arrays), and `@each`.
+- **Components:** anonymous components from `resources/views/components/`
+  (`<x-alert>`, `<x-form.input>`, `name/index`), `<x-dynamic-component>`, static,
+  bound (`:attr`), boolean and escaped (`::attr`) attributes, `$attributes`
+  (`merge`, `class`, `only`, `except`, `has`, `get`, `whereStartsWith`, …), default and
+  named slots (`<x-slot:name>`), `@props`, `@aware`. Class components are asm
+  functions registered in `app/View/components.s`.
+
+Dotted view names map to directories (`posts.show` →
+`resources/views/posts/show.blade.html`). Error pages come from
+`resources/views/errors/<code>.blade.html`. Known differences from Blade:
+`$attributes->filter()` (it needs closures), and a missing view or component
+renders nothing and logs to stderr instead of throwing.
+
+## Testing
+
+```sh
+make test                          # tests/smoke.sh + tests/blade/run.sh for this target
+tests/diff.sh                      # arm64 and x86_64 must answer identically
+make golden                        # re-render tests/blade/expected with real Blade (needs PHP)
+```
+
+On an x86 machine, run arm64 builds with qemu: `RUNNER=qemu-aarch64-static` for
+`smoke.sh` and `run.sh`, `ARM_RUNNER=...` for `diff.sh`.
 
 ## Not implemented
 
