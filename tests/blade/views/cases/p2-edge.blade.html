@@ -1,0 +1,59 @@
+@php($items = ['a', 'b', 'c', 'd'])
+<p>mail me at user@example.com or @@handle</p>
+@foreach($items as $i => $item)
+    @switch($item)
+        @case('a')
+            A
+            @break
+        @case('b')
+        @case('c')
+            C
+        @default
+            D{{ $i }}
+    @endswitch
+    [{{ $item }}]
+@endforeach
+@forelse([3, 4] as $n)
+{{ $n }}{{ $loop->last ? '!' : ',' }}
+@empty
+none
+@endforelse
+@for($a = 0, $b = 10; $a < 3; $a++, $b--)
+{{ $a }}-{{ $b }}
+@endfor
+@if(false)
+x
+@else   
+y
+@endif
+@IF(true)upper @ENDIF
+@isset($missing) set @else unset @endisset
+@unless(true) a @elseif(true) b @endunless
+@foreach([1, 2] as $x)
+    @foreach([1, 2, 3] as $y)
+        @break($y == 2)
+        {{ $x }}{{ $y }}
+    @endforeach
+    @if($x == 1)
+        @continue
+    @endif
+    after{{ $x }}
+@endforeach
+@php($w = 0)
+@while(true)
+@php($w++)
+@if($w > 3) @break @endif
+w{{ $w }}
+@endwhile
+<script>var s = @json('it\'s <b> & "q"');</script>
+<script>var a = @json(['x' => 1, 'y' => 2, 'z' => 3]);</script>
+<span @class('solo')></span><span @style('margin: 0;;')></span>
+@for($q = 0; $q < 3; $q++)
+    @once
+        once-in-for {{ $q }}
+    @endonce
+@endfor
+@empty([])
+    empty array
+@endempty
+done

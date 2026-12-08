@@ -1,0 +1,2 @@
+@aware(['color' => 'none'])
+<a class="c-{{ $color }}" {{ $attributes->style(['font-weight: bold' => true, 'display: none' => false])->merge(['style' => 'color: red']) }}>{{ $slot }}</a>

@@ -1,0 +1,12 @@
+<p>{{ strtoupper('shout') }} {{ strtolower('QUIET') }} {{ ucfirst('word') }} {{ ucwords('hello big world') }}</p>
+<p>[{{ trim('  padded  ') }}] {{ str_repeat('ab', 3) }} {{ strlen('four') }} {{ substr('Laravel', 0, 4) }} {{ substr('Laravel', -3) }} {{ substr('Laravel', 2) }}</p>
+<p>[{{ str_contains('haystack', 'st') }}] [{{ str_starts_with('Laravel', 'Lara') }}] [{{ str_ends_with('Laravel', 'vel') }}] {{ str_replace('a', 'o', 'banana') }}</p>
+<p>{!! nl2br(e("a\nb <c>")) !!} {{ e('<b>') }}</p>
+<p>{{ implode(', ', ['a', 'b', 'c']) }} {{ count(explode(',', 'x,y,z')) }} {{ explode('-', 'one-two')[1] }}</p>
+<p>[{{ in_array('b', ['a', 'b']) }}] [{{ in_array('z', ['a', 'b']) }}] {{ implode('|', array_keys(['k1' => 1, 'k2' => 2])) }} {{ implode('|', array_values(['k1' => 1, 'k2' => 2])) }}</p>
+<p>{!! json_encode(array_merge(['a' => 1, 0 => 'x'], ['a' => 2, 0 => 'y'])) !!}</p>
+<p>{{ number_format(1234567) }} {{ number_format(1000) }} {{ number_format(999) }}</p>
+<p>[{{ is_null(null) }}] [{{ is_array([]) }}] [{{ is_array('x') }}] {{ max(3, 9, 2) }} {{ min([4, 1, 8]) }} {{ abs(-12) }}</p>
+<p>{{ Str::limit('The quick brown fox', 9) }} {{ Str::upper('loud') }} {{ Str::slug('Hello World, Again!') }} {{ Str::plural('post') }} {{ Str::title('a tale of two') }}</p>
+<p>{{ sprintf('%s has %d items', 'cart', 3) }} {{ str_pad('7', 3, '0', STR_PAD_LEFT) }} {{ lcfirst('Hello') }} {{ strrev('abc') }}</p>
+<p>{{ implode(',', array_slice([1, 2, 3, 4], 1, 2)) }} {{ implode(',', range(1, 5)) }} {{ array_sum([1, 2, 3]) }} {{ implode(',', array_reverse(['x', 'y'])) }}</p>

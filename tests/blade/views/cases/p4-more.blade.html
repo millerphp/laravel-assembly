@@ -1,0 +1,21 @@
+@php($which = 'badge')
+@php($slotName = 'foot')
+<x-card><x-card>inner card</x-card></x-card>
+<x-card>
+    <x-slot :name="$slotName . 'er'">bound name</x-slot>
+    <x-slot name="header">named header</x-slot>
+    main
+</x-card>
+<x-menu color="blue">
+    <x-menu.item style="margin: 0">second</x-menu.item>
+</x-menu>
+<x-menu>
+    <x-menu.item color="green">third</x-menu.item>
+</x-menu>
+<x-badge/>
+<x-dynamic-component :component="$which" title="a&b" :data-n="5"/>
+<x-dynamic-component component="alert" message="dyn" type="ok"/>
+@if(true)
+    <x-badge>in if</x-badge>
+@endif
+<x-alert type="info" message="m" :class="'c1'" :disabled="false" :value="null" data-zero="0"/>

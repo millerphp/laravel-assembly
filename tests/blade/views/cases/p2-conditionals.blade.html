@@ -1,0 +1,44 @@
+@php($n = 5)
+@php($user = ['name' => 'Ada', 'admin' => false])
+@if($n > 10)
+    big
+@elseif($n > 3)
+    medium
+@elseif($n > 0)
+    small
+@else
+    none
+@endif
+@unless($user['admin'])
+    <p>not an admin</p>
+@else
+    <p>admin</p>
+@endunless
+@isset($user['name'])
+    <p>name is {{ $user['name'] }}</p>
+@endisset
+@isset($user['email'])
+    <p>email set</p>
+@endisset
+@empty($user['email'])
+    <p>no email</p>
+@endempty
+@switch($n)
+    @case(1)
+        one
+        @break
+    @case(5)
+        five
+        @break
+    @default
+        other
+@endswitch
+@switch('b')
+    @case('a')
+    @case('b')
+        a-or-b
+        @break
+    @default
+        default
+@endswitch
+<b>@if($n == 5) inline @elseif($n) never @endif</b>

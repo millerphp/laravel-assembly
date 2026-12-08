@@ -1,0 +1,19 @@
+<html>
+<head>
+<title>@yield('title', 'Default ' . strtoupper('title'))</title>
+@stack('styles')
+</head>
+<body>
+@section('sidebar')
+    <nav>master sidebar</nav>
+@show
+@hasSection('notice')
+    <div class="notice">@yield('notice')</div>
+@endif
+@sectionMissing('ads')
+    <p>no ads section</p>
+@endif
+<main>@yield('content')</main>
+@stack('scripts')
+</body>
+</html>

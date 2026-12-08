@@ -16,7 +16,7 @@
 
     <footer class="footer">
         <div class="container">
-            <span>{{ $app_name }} · served by a native <strong>arm64</strong> Mach-O binary</span>
+            <span>{{ $app_name }} · served by a native <strong>{{ $platform_arch }}</strong> {{ $platform_format }} binary on {{ $platform_os }}</span>
             <span class="muted">Blade.s rendered this page · no PHP involved</span>
         </div>
     </footer>

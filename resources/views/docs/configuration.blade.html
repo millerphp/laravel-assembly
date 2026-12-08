@@ -15,13 +15,13 @@ APP_ENV=local
 APP_HOST=127.0.0.1
 APP_PORT=8000</code></pre>
 
-<p>The loader in <code>framework/Support/Env.s</code> handles <code>KEY=VALUE</code> lines, <code>#</code> comments, surrounding whitespace, and values wrapped in double quotes. It does not handle variable interpolation, multi-line values, or <code>export</code> prefixes.</p>
+<p>The loader in <code>framework/Support/Env.arm64.s</code> handles <code>KEY=VALUE</code> lines, <code>#</code> comments, surrounding whitespace, and values wrapped in double quotes. It does not handle variable interpolation, multi-line values, or <code>export</code> prefixes.</p>
 
 <h3>Environment Variables Win</h3>
 
 <p>As in Laravel, real environment variables take precedence over <code>.env</code>. Lookups call <code>getenv()</code> first and read the file only if that returns nothing. This is how <code>./artisan serve --port=9000</code> works: it exports <code>APP_PORT</code> before starting the binary.</p>
 
-<pre><code class="language-shell">APP_PORT=9000 ./bin/laravel serve
+<pre><code class="language-shell">APP_PORT=9000 ./artisan serve
 ./artisan serve --port=9000 --host=0.0.0.0</code></pre>
 
 <h3>Available Options</h3>
@@ -67,13 +67,13 @@ APP_PORT=8000</code></pre>
 <table>
     <thead><tr><th>Constant</th><th>Value</th><th>File</th></tr></thead>
     <tbody>
-        <tr><td><code>ARENA_SIZE</code></td><td>8 MiB</td><td><code>Support/Memory.s</code>, per-request scratch memory</td></tr>
-        <tr><td><code>REQ_CAP</code></td><td>64 KiB</td><td><code>Http/Request.s</code>, max request size (headers + body)</td></tr>
-        <tr><td><code>RES_CAP</code></td><td>2 MiB</td><td><code>Http/Response.s</code>, max response body</td></tr>
-        <tr><td><code>MAX_PARAMS</code></td><td>4</td><td><code>Routing/Router.s</code>, route parameters per route</td></tr>
-        <tr><td><code>MAX_VARS</code></td><td>64</td><td><code>View/Blade.s</code>, view variables per request</td></tr>
-        <tr><td><code>MAX_SECTIONS</code></td><td>32</td><td><code>View/Blade.s</code>, sections per render</td></tr>
-        <tr><td><code>_recv_timeout</code></td><td>5 s</td><td><code>Foundation/Kernel.s</code>, socket read timeout</td></tr>
+        <tr><td><code>ARENA_SIZE</code></td><td>8 MiB</td><td><code>Support/Memory.arm64.s</code>, per-request scratch memory</td></tr>
+        <tr><td><code>REQ_CAP</code></td><td>64 KiB</td><td><code>Http/Request.arm64.s</code>, max request size (headers + body)</td></tr>
+        <tr><td><code>RES_CAP</code></td><td>2 MiB</td><td><code>Http/Response.arm64.s</code>, max response body</td></tr>
+        <tr><td><code>MAX_PARAMS</code></td><td>4</td><td><code>Routing/Router.arm64.s</code>, route parameters per route</td></tr>
+        <tr><td><code>MAX_VARS</code></td><td>64</td><td><code>View/Blade.arm64.s</code>, view variables per request</td></tr>
+        <tr><td><code>MAX_SECTIONS</code></td><td>32</td><td><code>View/Blade.arm64.s</code>, sections per render</td></tr>
+        <tr><td><code>_recv_timeout</code></td><td>5 s</td><td><code>Foundation/Kernel.arm64.s</code>, socket read timeout</td></tr>
     </tbody>
 </table>
 

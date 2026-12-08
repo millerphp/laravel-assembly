@@ -8,6 +8,11 @@
 
 <p class="lead">You already know how to build web apps. This page covers the arm64 you need to read and write Laravel/Assembly code.</p>
 
+<div class="callout">
+    <strong>x86-64</strong>
+    <p>Every <code>.arm64.s</code> file has an <code>.x86_64.s</code> sibling that does the same thing in Intel syntax. The macros (<code>FN</code>, <code>ENTER</code>, <code>LEAVE</code>, <code>LA</code>, <code>LSTR</code>, <code>VIEW</code>) have the same names. Arguments go in <code>rdi, rsi, rdx, rcx, r8, r9</code>, in the same order as <code>x0</code>–<code>x5</code>. Results come back in <code>rax</code>, then <code>rdx</code>, then <code>rcx</code>. Only <code>rbx</code> and <code>r12</code>–<code>r15</code> survive a call, so <code>ENTER 32</code> reserves stack space for anything else. The conventions are spelled out at the top of <code>framework/include/arch/x86_64/arch.inc</code>.</p>
+</div>
+
 <h2>Registers Are Your Variables</h2>
 
 <p>A function has no <code>$variables</code>. It has 31 general-purpose 64-bit registers. <code>x0</code> through <code>x30</code> are the 64-bit names; <code>w0</code> through <code>w30</code> are the low 32 bits of the same registers. The Apple arm64 ABI assigns each register a role:</p>
@@ -40,7 +45,7 @@ FN _greet
     bl _echo_e                      // echo e($name)
     LEAVE                           // restore everything and ret</code></pre>
 
-<p><code>ENTER</code> always saves all ten callee-saved registers. That costs a few nanoseconds per call and saves you from having to track which ones each function uses. Symbol names start with an underscore because Mach-O expects that for C-visible symbols.</p>
+<p><code>ENTER</code> always saves all ten callee-saved registers. That costs a few nanoseconds per call and saves you from having to track which ones each function uses. Symbol names start with an underscore because Mach-O expects that for C-visible symbols. The Linux builds keep the same names, so the code doesn't change between systems.</p>
 
 <h2>Strings Are Slices</h2>
 
@@ -107,7 +112,7 @@ FN _greet
 
 <p><code>dd()</code> doesn't exist here, but <code>lldb</code> does:</p>
 
-<pre><code class="language-shell">lldb ./bin/laravel -- serve
+<pre><code class="language-shell">lldb ./bin/laravel-darwin-arm64 -- serve
 (lldb) breakpoint set -n PostController_show
 (lldb) run
 # ...request /posts/hello-world in your browser...

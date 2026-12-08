@@ -1,0 +1,9 @@
+<div class="card">
+    @isset($header)
+    <header {{ $header->attributes->class(['card-header']) }}>{{ $header }}</header>
+    @endisset
+    <section>{{ $slot }}</section>
+    @if($footer ?? false)
+    <footer>{{ $footer }}</footer>
+    @endif
+</div>

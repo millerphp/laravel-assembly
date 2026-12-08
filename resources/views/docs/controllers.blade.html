@@ -8,13 +8,13 @@
 
 <h2>Introduction</h2>
 
-<p>You could put all your request handling in <code>routes/web.s</code>, but it's better to organize it into controllers. A controller groups related request handling into one file, for example <code>PostController.s</code> with <code>index</code> and <code>show</code>.</p>
+<p>You could put all your request handling in <code>routes/web.s</code>, but it's better to organize it into controllers. A controller groups related request handling into one file, for example <code>PostController.arm64.s</code> with <code>index</code> and <code>show</code>.</p>
 
 <h2>Writing Controllers</h2>
 
 <h3>Basic Controllers</h3>
 
-<p>A controller is a <code>.s</code> file in <code>app/Http/Controllers</code>. Each action is a global function named <code>_{Controller}_{action}</code>. The <code>Route_get</code> macro builds that symbol name from the route definition, so the name has to match exactly.</p>
+<p>A controller is a <code>.s</code> file in <code>app/Http/Controllers</code>, one per CPU: <code>UserController.arm64.s</code> and/or <code>UserController.x86_64.s</code>. Each action is a global function named <code>_{Controller}_{action}</code>. The <code>Route_get</code> macro builds that symbol name from the route definition, so the name has to match exactly.</p>
 
 <pre><code class="language-asm">// ============================================================================
 //  App\Http\Controllers\UserController

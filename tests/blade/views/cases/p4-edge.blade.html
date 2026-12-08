@@ -1,0 +1,30 @@
+@php($title = 'Shorthand')
+@php($y = 'why<')
+<x-panel :$title id="p1" data-role="main" data-x="7" wire:model="m" wire:click="c" title="x {{ $y }} z" :items="['a', 'b']" checked ::bind="raw">
+    Body <strong>here</strong>
+    <x-slot:footer class="f">Foot {{ $y }}</x-slot:footer>
+    tail text
+</x-panel>
+<x-panel title="Empty">
+    <x-slot:footer></x-slot:footer>
+</x-panel>
+<x-card>
+    <x-slot:header><x-badge class="h">H</x-badge></x-slot:header>
+    body <x-badge>B</x-badge> more
+</x-card>
+<p>Before <x-badge>mid</x-badge> after</p>
+<x-profile user-name="Ada" data-y="1"/>
+<x-profile/>
+<x-wrapper class="fwd" data-z="2">wrapped</x-wrapper>
+<x-badge @class(['on' => true, 'off' => false, 'always'])>classes</x-badge>
+<x-ctl data-controller="extra"><strong>x</strong></x-ctl>
+<x-ctl>plain</x-ctl>
+@foreach(['one', 'two'] as $word)
+<x-card>
+    <x-slot:header>{{ $loop->iteration }}/{{ $loop->count }}</x-slot:header>
+    {{ $word }}
+</x-card>
+@endforeach
+<x-greeting name="Ada" class="hi"/>
+<x-greeting/>
+<x-greeting :name="strtoupper('bob')">ignored body</x-greeting>

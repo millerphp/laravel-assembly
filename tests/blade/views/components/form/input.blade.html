@@ -1,0 +1,2 @@
+@props(['name', 'value' => null])
+<input name="{{ $name }}" value="{{ $value }}" {{ $attributes->except(['class']) }} class="{{ $attributes->get('class', 'input') }}">

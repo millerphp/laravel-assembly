@@ -1,4 +1,11 @@
 /build
-/bin/laravel
+/bin/laravel-*
 /storage/framework/down
 .env
+/tests/blade/oracle/vendor
+/.wip/
+
+# crash dumps (qemu writes qemu_<prog>_<time>_<pid>.core into the cwd)
+*.core
+core
+core.[0-9]*

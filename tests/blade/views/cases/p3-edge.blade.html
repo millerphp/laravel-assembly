@@ -1,0 +1,17 @@
+@extends('layouts.mid')
+stray text before sections
+@php($page = 'edge')
+@section('sidebar')
+    <div>leaf sidebar</div>
+    @parent
+@endsection
+@section('notice', 'A <b>notice</b>')
+@prepend('styles')
+    <link href="/leaf-first.css">
+@endprepend
+@push('scripts', '<script>inline</script>')
+@prependOnce('styles')
+    <link href="/once.css">
+@endPrependOnce
+@section('ads')@endsection
+{{ $page }} after sections

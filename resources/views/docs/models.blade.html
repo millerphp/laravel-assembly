@@ -28,17 +28,12 @@
 
 <h2>Defining Models</h2>
 
-<p>A read-only model is data plus a few query functions. Here is a shortened <code>app/Models/Post.s</code>:</p>
+<p>A read-only model is a table of data plus a few query functions. The data is the same for every CPU, so it lives in a shared file, <code>database/tables/posts.s</code>. Here it is, shortened:</p>
 
 <pre><code class="language-asm">.include "laravel.inc"
+.include "database/schema.inc"      // .equ POST_FIELDS, ...
 
-.equ POST_FIELDS, 3
-
-FN _Post_all                        // Post::all()
-    LA x0, _Post_table
-    ret
-
-.section __TEXT,__cstring,cstring_literals
+SECTION_CSTRING
 f_slug:   .asciz "slug"
 f_title:  .asciz "title"
 f_body:   .asciz "body"
@@ -46,13 +41,19 @@ p1_slug:  .asciz "hello-world"
 p1_title: .asciz "Hello, World"
 p1_body:  .asciz "&lt;p&gt;Every request you make to this site...&lt;/p&gt;"
 
-.section __DATA,__const
+SECTION_CONST
 .p2align 3
 _post_fields: .quad f_slug, f_title, f_body
 _post_rows:   .quad p1_slug, p1_title, p1_body
 
 .globl _Post_table
 _Post_table:  .quad 1, POST_FIELDS, _post_fields, _post_rows</code></pre>
+
+<p><code>SECTION_CSTRING</code> and <code>SECTION_CONST</code> expand to the right section for the target, Mach-O on macOS or ELF on Linux. The query functions contain instructions, so they live in <code>app/Models/Post.arm64.s</code> and <code>Post.x86_64.s</code>:</p>
+
+<pre><code class="language-asm">FN _Post_all                        // Post::all()
+    LA x0, _Post_table
+    ret</code></pre>
 
 <h2>Retrieving Models</h2>
 
@@ -125,7 +126,7 @@ _GuestbookEntry_table:
 
 <h2>Seeding</h2>
 
-<p><code>app/Providers/AppServiceProvider.s</code> runs once before the server starts. It's where the guestbook's two seed entries are loaded, so it plays the role of <code>DatabaseSeeder</code>:</p>
+<p><code>app/Providers/AppServiceProvider.arm64.s</code> runs once before the server starts. It's where the guestbook's two seed entries are loaded, so it plays the role of <code>DatabaseSeeder</code>:</p>
 
 <pre><code class="language-asm">FN _AppServiceProvider_boot
     stp x29, x30, [sp, #-16]!

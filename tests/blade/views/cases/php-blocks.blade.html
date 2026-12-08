@@ -1,0 +1,28 @@
+@php
+    $greeting = 'Hello';
+    $count = 3;
+    $items = [];
+    $items[] = 'first';
+    $items[] = 'second';
+    $items['named'] = 'third';
+    $count += 2;
+    $count -= 1;
+    $count *= 10;
+    $greeting .= ', world';
+    $nested = ['a' => ['b' => 1]];
+    $nested['a']['c'] = 2;
+    $nested['x']['y'] = 'auto';
+@endphp
+<p>{{ $greeting }} {{ $count }}</p>
+<p>{!! json_encode($items) !!} {!! json_encode($nested) !!}</p>
+@php($copy = $items)
+@php($copy[] = 'only in copy')
+<p>{{ count($items) }} {{ count($copy) }}</p>
+@php($a = $b = 5)
+<p>{{ $a + $b }}</p>
+@php($x = null)
+@php($x ??= 'filled')
+@php($y = 'kept')
+@php($y ??= 'replaced')
+<p>{{ $x }} {{ $y }}</p>
+<p>{{ ($z = 7) + 1 }} {{ $z }}</p>

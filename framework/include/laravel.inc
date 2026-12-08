@@ -1,65 +1,18 @@
 // ============================================================================
-//  Laravel/Assembly — framework macros (AArch64, Mach-O, Apple Silicon)
+//  Laravel/Assembly — framework macros shared by every target
 //
-//  Calling convention: standard AAPCS64 / Apple arm64 ABI.
-//    x0-x7   arguments / results        x19-x28  callee-saved
-//    x9-x15  scratch                    x29 fp, x30 lr, sp 16-byte aligned
-//  Strings are usually passed as slices: (x0 = ptr, x1 = len).
+//  A build picks one OS and one architecture (see the Makefile):
+//      os.inc     framework/include/os/<darwin|linux>/    sections, constants
+//      arch.inc   framework/include/arch/<arm64|x86_64>/  LA, LSTR, FN, ENTER...
+//
+//  This file is included by architecture-specific code AND by pure-data files
+//  (routes/web.s, database/tables/*.s), so it must stay instruction-free and
+//  only use comments that every assembler accepts: "//" at the start of a
+//  line, or C-style block comments.
 // ============================================================================
-
-// Load the address of a symbol (PC-relative, PIE safe).
-.macro LA reg, sym
-    adrp \reg, \sym@PAGE
-    add  \reg, \reg, \sym@PAGEOFF
-.endm
-
-// Load a 64-bit global value.
-.macro LDG reg, sym
-    adrp \reg, \sym@PAGE
-    ldr  \reg, [\reg, \sym@PAGEOFF]
-.endm
-
-// Store a 64-bit register into a global (clobbers \tmp).
-.macro STG reg, sym, tmp
-    adrp \tmp, \sym@PAGE
-    str  \reg, [\tmp, \sym@PAGEOFF]
-.endm
-
-// Load the address of an inline C string literal.
-.macro LSTR reg, text
-    .section __TEXT,__cstring,cstring_literals
-l_str_\@: .asciz "\text"
-    .text
-    LA \reg, l_str_\@
-.endm
-
-// Function entry/exit with a frame record plus N callee-saved pairs.
-.macro FN name
-    .text
-    .globl \name
-    .p2align 2
-\name:
-.endm
-
-.macro ENTER
-    stp x29, x30, [sp, #-96]!
-    mov x29, sp
-    stp x19, x20, [sp, #16]
-    stp x21, x22, [sp, #32]
-    stp x23, x24, [sp, #48]
-    stp x25, x26, [sp, #64]
-    stp x27, x28, [sp, #80]
-.endm
-
-.macro LEAVE
-    ldp x19, x20, [sp, #16]
-    ldp x21, x22, [sp, #32]
-    ldp x23, x24, [sp, #48]
-    ldp x25, x26, [sp, #64]
-    ldp x27, x28, [sp, #80]
-    ldp x29, x30, [sp], #96
-    ret
-.endm
+.include "os.inc"
+.include "arch.inc"
+.include "view.inc"
 
 // ---------------------------------------------------------------------------
 //  Routing  —  routes/web.s uses these like Laravel's Route facade:
@@ -69,15 +22,15 @@ l_str_\@: .asciz "\text"
 //  Each route entry is 5 quads: method, uri, handler, action, name.
 // ---------------------------------------------------------------------------
 .macro ROUTE_ENTRY method, uri, ctrl, meth, name
-    .section __TEXT,__cstring,cstring_literals
+    SECTION_CSTRING
 l_rm_\@: .asciz "\method"
 l_ru_\@: .asciz "\uri"
 l_ra_\@: .asciz "\ctrl@\meth"
 l_rn_\@: .asciz "\name"
-    .section __DATA,__data
+    SECTION_DATA
     .p2align 3
     .quad l_rm_\@, l_ru_\@, _\ctrl\()_\meth, l_ra_\@, l_rn_\@
-    .text
+    SECTION_TEXT
 .endm
 
 .macro Route_get uri, ctrl, meth, name=""
@@ -94,17 +47,17 @@ l_rn_\@: .asciz "\name"
 .endm
 
 .macro ROUTES_BEGIN
-    .section __DATA,__data
+    SECTION_DATA
     .p2align 3
     .globl _routes
 _routes:
-    .text
+    SECTION_TEXT
 .endm
 
 .macro ROUTES_END
-    .section __DATA,__data
+    SECTION_DATA
     .quad 0, 0, 0, 0, 0
-    .text
+    SECTION_TEXT
 .endm
 
 .equ ROUTE_SIZE, 40
@@ -120,22 +73,105 @@ _routes:
 .equ COLL_ROWS,    24
 
 // ---------------------------------------------------------------------------
-//  Controller helpers
+//  Blade functions — framework/View/functions.s maps the PHP function names a
+//  template may call to their handlers (see framework/View/ENGINE.md):
+//
+//      BLADE_FUNCTION "strtoupper", _fn_strtoupper
+//
+//  Each entry is 2 quads: name cstr, handler.
 // ---------------------------------------------------------------------------
-// view_with "key", <reg holding cstr>
-.macro WITH_CSTR key, reg
-    mov x1, \reg
-    LSTR x0, "\key"
-    bl _view_with_cstr
+.macro BLADE_FUNCTIONS_BEGIN
+    SECTION_CONST
+    .p2align 3
+    .globl _blade_functions
+_blade_functions:
+    SECTION_TEXT
 .endm
 
-.macro WITH_LIT key, text
-    LSTR x1, "\text"
-    LSTR x0, "\key"
-    bl _view_with_cstr
+.macro BLADE_FUNCTION name, handler
+    SECTION_CSTRING
+l_bf_\@: .asciz "\name"
+    SECTION_CONST
+    .quad l_bf_\@, \handler
+    SECTION_TEXT
 .endm
 
-.macro VIEW name
-    LSTR x0, "\name"
-    bl _view
+.macro BLADE_FUNCTIONS_END
+    SECTION_CONST
+    .quad 0, 0
+    SECTION_TEXT
+.endm
+
+// ---------------------------------------------------------------------------
+//  Blade directive table (framework/View/directives.s):
+//
+//      BLADE_DIRECTIVES_BEGIN
+//      BLADE_DIRECTIVE "if", _bd_if, DK_OPEN
+//      BLADE_DIRECTIVE "verbatim", _bd_verbatim, DK_RAW, "@endverbatim"
+//      BLADE_DIRECTIVES_END
+//
+//  Each entry is 4 quads (DIR_* in view.inc): name cstr, handler, flags,
+//  raw-end cstr (or 0). Write flag expressions without spaces.
+// ---------------------------------------------------------------------------
+.macro BLADE_DIRECTIVES_BEGIN
+    SECTION_CONST
+    .p2align 3
+    .globl _blade_directives
+_blade_directives:
+    SECTION_TEXT
+.endm
+
+.macro BLADE_DIRECTIVE name, handler, flags=0, rawend
+    SECTION_CSTRING
+l_bd_\@: .asciz "\name"
+.ifnb \rawend
+l_bde_\@: .asciz "\rawend"
+.endif
+    SECTION_CONST
+.ifnb \rawend
+    .quad l_bd_\@, \handler, \flags, l_bde_\@
+.else
+    .quad l_bd_\@, \handler, \flags, 0
+.endif
+    SECTION_TEXT
+.endm
+
+.macro BLADE_DIRECTIVES_END
+    SECTION_CONST
+    .quad 0, 0, 0, 0
+    SECTION_TEXT
+.endm
+
+// ---------------------------------------------------------------------------
+//  Class components — app/View/components.s maps <x-name> tags to asm
+//  "classes" (see framework/View/ENGINE.md, components):
+//
+//      BLADE_COMPONENT "greeting", _Component_Greeting, "name"
+//
+//  The last field lists the constructor parameters (camelCase, comma
+//  separated): those attributes become the handler's data, the rest go to
+//  $attributes. The handler is  view_cstr handler(data_ARR)  and binds the
+//  component's public properties with _view_with_*. Each entry is 3 quads.
+// ---------------------------------------------------------------------------
+.macro BLADE_COMPONENTS_BEGIN
+    SECTION_CONST
+    .p2align 3
+    .globl _blade_components
+_blade_components:
+    SECTION_TEXT
+.endm
+
+.macro BLADE_COMPONENT name, handler, params=""
+    SECTION_CSTRING
+l_bc_\@: .asciz "\name"
+l_bcp_\@: .asciz "\params"
+    SECTION_CONST
+    .quad l_bc_\@, \handler, l_bcp_\@
+    SECTION_TEXT
+.endm
+
+.macro BLADE_COMPONENTS_END
+    SECTION_CONST
+    .quad 0, 0, 0
+    SECTION_TEXT
 .endm

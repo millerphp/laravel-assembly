@@ -1,0 +1,37 @@
+@extends('layouts.full')
+
+@section('title', 'Sections')
+
+@section('sidebar')
+    @parent
+    <p>child sidebar after parent</p>
+@endsection
+
+@section('notice')
+Heads up!
+@stop
+
+@section('content')
+    <h1>Content</h1>
+    @push('scripts')
+        <script src="/one.js"></script>
+    @endpush
+    @prepend('scripts')
+        <script src="/zero.js"></script>
+    @endprepend
+    @push('styles')
+        <link rel="stylesheet" href="/a.css">
+    @endpush
+    @pushOnce('scripts')
+        <script src="/once.js"></script>
+    @endPushOnce
+    @pushOnce('scripts')
+        <script src="/once.js"></script>
+    @endPushOnce
+    @pushIf(true, 'scripts')
+        <script src="/if.js"></script>
+    @endPushIf
+    @pushIf(false, 'scripts')
+        <script src="/never.js"></script>
+    @endPushIf
+@endsection

@@ -1,0 +1,36 @@
+@php($items = ['x' => 1, 'y' => 2])
+@prepend('js')
+    <script>top prepend</script>
+@endprepend
+@foreach([1, 2] as $n)
+@include('partials.pusher', ['n' => $n * 10])
+@endforeach
+<p>n is {{ $n }}</p>
+@if(false)
+    @section('hidden')
+    never
+    @endsection
+    @push('js', '<b>never</b>')
+@endif
+@section('kept')
+    first <em>{{ count($items) }}</em>
+@endsection
+@section('kept')
+    second
+@overwrite
+@hasSection('kept')
+    <div>[@yield('kept')]</div>
+@else
+    <div>no kept</div>
+@endif
+@sectionMissing('nope')
+    <div>nope missing</div>
+@endif
+<ul>@stack('js')</ul>
+<ul>@stack('css', '<li>no css</li>')</ul>
+@each('partials.item', [], 'entry', 'raw|<li>raw empty</li>')
+@php($name = 'kept')
+<b>@yield($name)</b>
+<b>@yield('missing', '<b>' . strtoupper('def') . '</b>')</b>
+@section('inline', $items['x'] + 41)
+<b>@yield('inline')</b>

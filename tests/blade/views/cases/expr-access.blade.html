@@ -1,0 +1,9 @@
+@php($post = (object) ['title' => 'Hello', 'author' => (object) ['name' => 'Taylor'], 'tags' => ['php', 'asm']])
+@php($list = ['zero', 'one', 'two'])
+@php($map = ['name' => 'Ada', 'langs' => ['en' => 'English', 'fr' => 'French'], 5 => 'five', '7' => 'seven'])
+<h1>{{ $post->title }} by {{ $post->author->name }}</h1>
+<p>{{ $post->tags[0] }} / {{ $list[2] }} / {{ $map['langs']['fr'] }} / {{ $map[5] }} / {{ $map['5'] }} / {{ $map[7] }}</p>
+<p>{{ $post->missing ?? 'none' }} {{ $post?->title }} {{ $map['nope'] ?? 'no' }}</p>
+<p>[{{ isset($map['name']) }}] [{{ isset($map['nope']) }}] [{{ isset($post->title) }}] [{{ isset($undefined) }}] [{{ isset($map['name'], $list[1]) }}]</p>
+<p>[{{ empty($list) }}] [{{ empty([]) }}] [{{ empty($map['nope']) }}] [{{ empty('0') }}] [{{ empty($post->title) }}]</p>
+<p>{{ count($list) }} {{ count($map) }} {{ count($map['langs']) }} {{ count($post->tags) }}</p>

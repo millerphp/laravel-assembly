@@ -8,7 +8,7 @@
 
 <h2>Introduction</h2>
 
-<p>Blade is Laravel's templating engine, and this framework includes a version of it. Real Blade compiles templates to PHP. With no PHP to compile to, <code>framework/View/Blade.s</code> is an interpreter of under 1,000 lines. It reads the template and streams output straight into the response buffer.</p>
+<p>Blade is Laravel's templating engine, and this framework includes a version of it. Real Blade compiles templates to PHP. With no PHP to compile to, <code>framework/View/Blade.arm64.s</code> is an interpreter of under 1,000 lines. It reads the template and streams output straight into the response buffer.</p>
 
 <p>This page is itself a Blade template. It extends <code>layouts.docs</code>, which extends <code>layouts.app</code>, and the whole body is wrapped in <code>@verbatim</code> so the examples below aren't executed.</p>
 
@@ -29,7 +29,7 @@
 
 <h3>Expressions</h3>
 
-<p>There's no PHP inside the braces, so Blade.s supports a small fixed set of expressions:</p>
+<p>There's no PHP inside the braces, so the Blade engine supports a small fixed set of expressions:</p>
 
 <table>
     <thead><tr><th>Expression</th><th>Result</th></tr></thead>
@@ -140,7 +140,7 @@
 
 <h2>What's Not Supported</h2>
 
-<p>These Blade features don't exist here yet: <code>@elseif</code>, <code>@unless</code>, <code>@isset</code>, <code>@for</code>, <code>@while</code>, <code>@forelse</code>, <code>@switch</code>, <code>@php</code>, <code>@csrf</code>, <code>@method</code>, <code>@push</code>/<code>@stack</code>, <code>@parent</code>, components and slots. Each would be a new branch in the <code>Lr_at</code> dispatch in <code>Blade.s</code>, if you'd like to add one.</p>
+<p>These Blade features don't exist here yet: <code>@elseif</code>, <code>@unless</code>, <code>@isset</code>, <code>@for</code>, <code>@while</code>, <code>@forelse</code>, <code>@switch</code>, <code>@php</code>, <code>@csrf</code>, <code>@method</code>, <code>@push</code>/<code>@stack</code>, <code>@parent</code>, components and slots. Each would be a new branch in the <code>Lr_at</code> dispatch in <code>Blade.arm64.s</code>, if you'd like to add one.</p>
 
 <nav class="docs-pager"><a href="/docs/views">← Views</a><a href="/docs/errors">Error Handling →</a></nav>
 @endverbatim

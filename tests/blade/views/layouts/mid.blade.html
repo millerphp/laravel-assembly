@@ -1,0 +1,14 @@
+@extends('layouts.full')
+@section('title', 'Mid ' . strtoupper($page ?? 'x'))
+@section('sidebar')
+    <aside>mid sidebar</aside>
+    @parent
+@endsection
+@section('content')
+    <section class="mid">
+    @yield('body', 'default <body>')
+    </section>
+@endsection
+@push('styles')
+    <link href="/mid.css">
+@endpush

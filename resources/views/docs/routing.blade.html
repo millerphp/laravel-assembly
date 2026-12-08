@@ -25,7 +25,7 @@ ROUTES_END</code></pre>
 
 <pre><code class="language-php">Route::get('/posts/{slug}', [PostController::class, 'show'])-&gt;name('posts.show');</code></pre>
 
-<p>The action is a symbol. <code>PostController, show</code> refers to the function <code>_PostController_show</code>, which you write in <code>app/Http/Controllers/PostController.s</code>. If that function doesn't exist, the <strong>linker</strong> fails, so a route to a missing controller can't make it into the binary.</p>
+<p>The action is a symbol. <code>PostController, show</code> refers to the function <code>_PostController_show</code>, which you write in <code>app/Http/Controllers/PostController.arm64.s</code>. If that function doesn't exist, the <strong>linker</strong> fails, so a route to a missing controller can't make it into the binary.</p>
 
 <h3>Available Router Methods</h3>
 

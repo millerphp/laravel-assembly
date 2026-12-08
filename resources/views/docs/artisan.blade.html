@@ -51,7 +51,7 @@
 
 <h2>Writing Commands</h2>
 
-<p>A console command is a branch in <code>_main</code> in <code>framework/Foundation/Kernel.s</code>, which compares <code>argv[1]</code> against each command name. To add <code>inspire</code>:</p>
+<p>A console command is a branch in <code>_main</code> in <code>framework/Foundation/Kernel.arm64.s</code>, which compares <code>argv[1]</code> against each command name. To add <code>inspire</code>:</p>
 
 <pre><code class="language-asm">    ldr x21, [x20, #8]              // argv[1]
     ...
@@ -65,7 +65,7 @@
     b Lexit
 2:  ...</code></pre>
 
-<p>Then add a line to the <code>artisan</code> script so <code>./artisan inspire</code> calls <code>./bin/laravel inspire</code>. The helpers for writing to the console are <code>_print(ptr, len)</code>, <code>_print_cstr(cstr)</code> and <code>_print_uint(n)</code>.</p>
+<p>Then add a line to the <code>artisan</code> script so <code>./artisan inspire</code> calls <code>$RUNNER ./$BIN inspire</code>. The helpers for writing to the console are <code>_print(ptr, len)</code>, <code>_print_cstr(cstr)</code> and <code>_print_uint(n)</code>.</p>
 
 <nav class="docs-pager"><a href="/docs/structure">← Directory Structure</a><a href="/docs/lifecycle">Request Lifecycle →</a></nav>
 @endverbatim

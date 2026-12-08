@@ -7,9 +7,11 @@
     <h1>About {{ $app_name }}</h1>
     <p>
         This site runs on a from-scratch port of Laravel's request lifecycle to
-        AArch64 assembly. It targets macOS on Apple Silicon and talks to the
-        kernel only through <code>libSystem</code>. There is no C, no PHP and no
-        <code>malloc</code>.
+        assembly, hand-written for both AArch64 and x86-64. On macOS it talks to
+        the kernel through <code>libSystem</code>, which macOS requires; on Linux
+        it is a static binary that makes raw syscalls. There is no C, no PHP and
+        no <code>malloc</code>. This copy is running on
+        <strong>{{ $platform_os }}</strong> ({{ $platform_arch }}, {{ $platform_format }}).
     </p>
 
     <h2>The framework</h2>

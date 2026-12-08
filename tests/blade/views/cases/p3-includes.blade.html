@@ -1,0 +1,16 @@
+@php($shared = 'parent var')
+@include('partials.card', ['title' => 'First'])
+@include('partials.card', ['title' => 'Second', 'body' => 'with body'])
+@includeIf('partials.missing', ['title' => 'x'])
+@includeIf('partials.card', ['title' => 'Exists'])
+@includeWhen(true, 'partials.card', ['title' => 'When true'])
+@includeWhen(false, 'partials.card', ['title' => 'When false'])
+@includeUnless(false, 'partials.card', ['title' => 'Unless false'])
+@includeFirst(['partials.nope', 'partials.card'], ['title' => 'First found'])
+<ul>
+@each('partials.item', ['a' => 'apple', 'b' => 'banana'], 'entry')
+</ul>
+<ul>
+@each('partials.item', [], 'entry', 'partials.none')
+</ul>
+<p>{{ $title ?? 'title did not leak' }}</p>

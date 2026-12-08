@@ -1,0 +1,13 @@
+@env('testing')
+    <p>testing env</p>
+@endenv
+@env(['local', 'staging'])
+    <p>local or staging</p>
+@else
+    <p>neither local nor staging</p>
+@endenv
+@production
+    <p>production</p>
+@else
+    <p>not production</p>
+@endproduction

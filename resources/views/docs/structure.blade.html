@@ -10,26 +10,38 @@
 
 <p>The default layout should feel familiar. Your application code lives in <code>app</code>, <code>routes</code> and <code>resources</code>. The framework, the part that would be in <code>vendor/laravel/framework</code>, lives in <code>framework</code>.</p>
 
+<p>Code that contains instructions exists once per CPU, as <code>Name.arm64.s</code> and <code>Name.x86_64.s</code> side by side. Files that are pure data, like the routes and the database tables, are plain <code>Name.s</code> and are shared by every build.</p>
+
 <pre><code class="language-text">LaravelAssembly/
 ├── app/
 │   ├── Http/
-│   │   ├── Controllers/        HomeController.s, PostController.s, DocsController.s, ...
-│   │   └── Kernel.s            the global middleware stack
-│   ├── Models/                 Post.s, GuestbookEntry.s
-│   └── Providers/              AppServiceProvider.s
+│   │   ├── Controllers/        HomeController.{arm64,x86_64}.s, PostController..., ...
+│   │   └── Kernel.s            the global middleware stack (shared)
+│   ├── Models/                 Post.{arm64,x86_64}.s, GuestbookEntry.{arm64,x86_64}.s
+│   └── Providers/              AppServiceProvider.{arm64,x86_64}.s
+├── database/
+│   ├── schema.inc              table shapes (field counts, slot sizes)
+│   └── tables/                 posts.s, guestbook_entries.s (shared data)
 ├── framework/                  "Illuminate", in assembly
-│   ├── include/laravel.inc     macros: Route_get, FN, ENTER, LSTR, VIEW, ...
-│   ├── Foundation/Kernel.s     main(), the server loop, HTTP kernel, request log
-│   ├── Http/                   Request.s, Response.s, Middleware.s
-│   ├── Routing/Router.s
-│   ├── View/Blade.s
-│   └── Support/                Str.s, Memory.s, Env.s
+│   ├── include/
+│   │   ├── laravel.inc         shared macros: Route_get, ROUTES_BEGIN, COLL_*
+│   │   ├── arch/arm64/         arch.inc: FN, ENTER, LA, LSTR, VIEW for AArch64
+│   │   ├── arch/x86_64/        arch.inc: the same macros for x86-64
+│   │   ├── os/darwin/          os.inc: Mach-O sections, BSD socket constants
+│   │   └── os/linux/           os.inc: ELF sections, Linux socket constants
+│   ├── Platform/               Darwin.arm64.s, Linux.arm64.s, Linux.x86_64.s
+│   ├── Foundation/Kernel.*.s   main(), the server loop, HTTP kernel, request log
+│   ├── Http/                   Request, Response, Middleware
+│   ├── Routing/Router.*.s
+│   ├── View/Blade.*.s
+│   └── Support/                Str, Memory, Env
 ├── public/                     css/, js/, favicon.svg, robots.txt
 ├── resources/views/            *.blade.html
-├── routes/web.s
+├── routes/web.s                (shared)
 ├── storage/framework/          the maintenance-mode flag lives here
-├── build/                      object files (generated)
-├── bin/laravel                 the application binary (generated)
+├── tests/smoke.sh              HTTP smoke tests (./artisan test)
+├── build/&lt;os&gt;-&lt;arch&gt;/       object files (generated)
+├── bin/laravel-&lt;os&gt;-&lt;arch&gt;  the application binary (generated)
 ├── .env
 ├── artisan
 └── Makefile</code></pre>
@@ -37,10 +49,15 @@
 <h2>The Root Directory</h2>
 
 <h3>The App Directory</h3>
-<p>Your code goes here. Controllers are <code>.s</code> files in <code>app/Http/Controllers</code>, models are in <code>app/Models</code>, and <code>app/Providers/AppServiceProvider.s</code> runs once at boot. The Makefile finds every <code>.s</code> file under <code>app</code>, <code>routes</code> and <code>framework</code>, so a new file is built automatically.</p>
+<p>Your code goes here. Controllers are <code>.s</code> files in <code>app/Http/Controllers</code>, models are in <code>app/Models</code>, and <code>AppServiceProvider</code> in <code>app/Providers</code> runs once at boot. The Makefile finds every shared <code>.s</code> file and every <code>.&lt;arch&gt;.s</code> file for the CPU being built under <code>app</code>, <code>database</code>, <code>routes</code> and <code>framework</code>, so a new file is built automatically. If you only care about one CPU, you only need to write that one file. The other build will fail to link until its file exists.</p>
+
+<h3>The Database Directory</h3>
+<p>There is no database server. The tables are assembled straight into the binary as data: <code>database/tables/posts.s</code> holds the blog posts, and <code>guestbook_entries.s</code> holds the guestbook's storage and seed rows. They contain no instructions, so one copy serves every architecture.</p>
 
 <h3>The Framework Directory</h3>
 <p>The framework itself. You can read all of it in an afternoon, and we encourage you to. Every file opens with a comment naming the Laravel class it stands in for.</p>
+
+<p><code>framework/Platform</code> is the only place that knows which operating system it runs on. On macOS it just names the platform, because <code>libSystem</code> supplies <code>_read</code>, <code>_socket</code> and the rest. On Linux it supplies those same functions as raw syscalls, plus the <code>_start</code> entry point. Everything above it is the same code on both systems.</p>
 
 <h3>The Public Directory</h3>
 <p>Static assets. If no route matches a <code>GET</code> or <code>HEAD</code> request, the kernel looks for <code>public/{path}</code> and serves it with a content type based on the file extension (<code>.css</code>, <code>.js</code>, <code>.svg</code>, <code>.png</code>, <code>.ico</code>, <code>.txt</code>, <code>.html</code>, <code>.json</code>). Paths that contain <code>..</code> are rejected.</p>
@@ -55,7 +72,7 @@
 <p>Only <code>storage/framework/down</code> lives here, the maintenance-mode flag. There are no compiled views, sessions or logs to store.</p>
 
 <h3>The Build and Bin Directories</h3>
-<p><code>make</code> writes one object file per source file to <code>build/</code>, mirroring the source tree, and links them into <code>bin/laravel</code>. Both are safe to delete; <code>make clean</code> does it for you.</p>
+<p><code>make</code> writes one object file per source file to <code>build/&lt;os&gt;-&lt;arch&gt;/</code>, mirroring the source tree, and links them into <code>bin/laravel-&lt;os&gt;-&lt;arch&gt;</code>, so builds for different targets sit side by side. Both are safe to delete; <code>make clean</code> does it for you.</p>
 
 <pre><code class="language-shell">make clean &amp;&amp; make</code></pre>
 

@@ -1,6 +1,12 @@
 #!/bin/sh
-# Artisan for Laravel/Assembly. The real work happens in bin/laravel (arm64 asm).
+# Artisan for Laravel/Assembly. The real work happens in bin/laravel-<os>-<arch>.
+#
+# The target defaults to this machine; override it like the Makefile:
+#   OS=linux ARCH=arm64 RUNNER=qemu-aarch64 ./artisan serve
 cd "$(dirname "$0")" || exit 1
+
+export OS ARCH
+BIN=$(make -s bin-path) || exit 1
 
 build() { make -s >/dev/null || { echo "Build failed"; exit 1; }; }
 
@@ -13,9 +19,9 @@ case "$1" in
         --host=*) export APP_HOST="${arg#--host=}" ;;
       esac
     done
-    build && exec ./bin/laravel serve ;;
+    build && exec $RUNNER "./$BIN" serve ;;
   route:list)
-    build && exec ./bin/laravel route:list ;;
+    build && exec $RUNNER "./$BIN" route:list ;;
   down)
     mkdir -p storage/framework && touch storage/framework/down
     printf '\n  \033[37;44m INFO \033[0m Application is now in maintenance mode.\n\n' ;;
@@ -24,15 +30,18 @@ case "$1" in
     printf '\n  \033[37;44m INFO \033[0m Application is now live.\n\n' ;;
   build)
     make ;;
+  test)
+    build && exec tests/smoke.sh "$BIN" ;;
   about)
     build
     printf '\n  \033[32mEnvironment\033[0m\n'
-    printf '  Application Name ......... %s\n' "$(grep '^APP_NAME' .env | cut -d= -f2- | tr -d '"')"
+    printf '  Application Name ......... %s\n' "$(grep '^APP_NAME' .env 2>/dev/null | cut -d= -f2- | tr -d '"')"
     printf '  Framework ................ Laravel/Assembly 1.0.0\n'
-    printf '  Architecture ............. %s\n' "$(uname -m)"
+    printf '  Target ................... %s\n' "${BIN#bin/laravel-}"
+    printf '  Host ..................... %s %s\n' "$(uname -s)" "$(uname -m)"
     printf '  PHP Version .............. none\n'
-    printf '  Binary size .............. %s bytes\n' "$(stat -f %z bin/laravel)"
-    printf '  Lines of assembly ........ %s\n\n' "$(cat $(find framework app routes -name '*.s') | wc -l | tr -d ' ')" ;;
+    printf '  Binary size .............. %s bytes\n' "$(wc -c < "$BIN" | tr -d ' ')"
+    printf '  Lines of assembly ........ %s\n\n' "$(cat $(make -s sources) | wc -l | tr -d ' ')" ;;
   *)
     printf '\n  Laravel/Assembly Framework \033[32m1.0.0\033[0m\n\n'
     printf '  \033[33mUsage:\033[0m ./artisan <command>\n\n'
@@ -41,5 +50,7 @@ case "$1" in
     printf '  \033[32mdown\033[0m         Put the application into maintenance mode\n'
     printf '  \033[32mup\033[0m           Bring the application out of maintenance mode\n'
     printf '  \033[32mabout\033[0m        Display basic information about your application\n'
-    printf '  \033[32mbuild\033[0m        Assemble and link bin/laravel\n\n' ;;
+    printf '  \033[32mbuild\033[0m        Assemble and link bin/laravel-<os>-<arch>\n'
+    printf '  \033[32mtest\033[0m         Build, start the server and run the HTTP smoke tests\n\n'
+    printf '  Target: %s (set OS=darwin|linux ARCH=arm64|x86_64 to change)\n\n' "${BIN#bin/laravel-}" ;;
 esac

@@ -63,7 +63,7 @@
 
 <p>There's no exception handler, and memory safety is your responsibility. A bad pointer gives you <code>EXC_BAD_ACCESS</code>, not a stack trace page. Run under <code>lldb</code> to find the faulting instruction:</p>
 
-<pre><code class="language-shell">lldb ./bin/laravel -- serve
+<pre><code class="language-shell">lldb ./bin/laravel-darwin-arm64 -- serve
 (lldb) run
 # ...crash...
 (lldb) bt

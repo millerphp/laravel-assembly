@@ -1,0 +1,13 @@
+{
+    "name": "laravel-assembly/blade-oracle",
+    "description": "Dev-only: renders tests/blade/cases with real Blade to produce golden outputs.",
+    "type": "project",
+    "require": {
+        "php": "^8.2",
+        "illuminate/events": "*",
+        "illuminate/filesystem": "*",
+        "illuminate/view": "*",
+        "ramsey/uuid": "^4.10"
+    },
+    "config": { "sort-packages": true }
+}

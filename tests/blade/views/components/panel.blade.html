@@ -1,0 +1,17 @@
+@props(['title', 'items' => []])
+<section {{ $attributes->only(['id', 'data-role']) }}>
+<h2>{{ $title }} ({{ count($items) }})</h2>
+@foreach($items as $item)
+<p>{{ $loop->iteration }}: {{ $item }}</p>
+@endforeach
+{{ $slot }}
+@if($footer->isEmpty())
+<i>no footer</i>
+@else
+<footer {{ $footer->attributes }}>{{ $footer }}</footer>
+@endif
+<span {{ $attributes->whereStartsWith('wire:') }}></span>
+<em {{ $attributes->merge(['data-kind' => 'panel', 'aria-label' => $title]) }}></em>
+<b>{{ $attributes->get('missing', 'dflt') }}|{{ $attributes['data-x'] ?? 'none' }}|{{ $attributes->has('id') ? 'id' : 'no-id' }}|{{ $attributes->hasAny(['zzz', 'id']) ? 'any' : 'none' }}</b>
+<u {{ $attributes->except(['id', 'data-role', 'data-x'])->whereDoesntStartWith('wire:') }}></u>
+</section>

@@ -1,0 +1,13 @@
+<h1>{{ $app_name }}</h1>
+<p>{{ 'Tom & "Jerry" <script>' }}</p>
+<p>{!! '<em>raw</em>' !!}</p>
+{{-- a comment that disappears --}}
+<p>{{ 'one' }} {{ 'two' }}</p>
+{{ 'echo at line end' }}
+next line
+<p>@{{ js.template }} and @@if stays</p>
+<p>{{'no spaces'}}</p>
+{{-- multi
+line
+comment --}}
+end

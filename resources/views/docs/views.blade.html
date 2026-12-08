@@ -69,7 +69,7 @@
 
 <p>Laravel uses <code>View::share()</code> for this. Here, the kernel binds <code>$app_name</code> at the start of every request in <code>_http_handle</code>, so you can add your own shared data there:</p>
 
-<pre><code class="language-asm">    // framework/Foundation/Kernel.s, _http_handle
+<pre><code class="language-asm">    // framework/Foundation/Kernel.arm64.s, _http_handle
     LSTR x0, "APP_NAME"
     LSTR x1, "Laravel"
     bl _env_or

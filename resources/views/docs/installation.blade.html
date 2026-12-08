@@ -10,9 +10,14 @@
 
 <h2>Meet Laravel/Assembly</h2>
 
-<p>Laravel/Assembly is a port of Laravel's request lifecycle to hand-written <strong>AArch64 assembly</strong> for Apple Silicon Macs. It has routing, middleware, controllers, models, form validation, error pages and a Blade template engine. The output is one native Mach-O binary of about 80&nbsp;KB.</p>
+<p>Laravel/Assembly is a port of Laravel's request lifecycle to hand-written assembly, in two instruction sets: <strong>AArch64</strong> and <strong>x86-64</strong>. It has routing, middleware, controllers, models, form validation, error pages and a Blade template engine. The output is one native binary of about 100&nbsp;KB.</p>
 
-<p>The framework uses no PHP, no C, no runtime and no <code>malloc</code>. The only external code it calls is <code>libSystem</code>, macOS's system library. On macOS that is the supported way to reach the kernel; raw <code>svc</code> syscalls are not a stable ABI.</p>
+<p>The framework uses no PHP, no C, no runtime and no <code>malloc</code>. How it reaches the kernel depends on the OS:</p>
+
+<ul>
+    <li><strong>macOS</strong> (arm64): through <code>libSystem</code>, macOS's system library. On macOS that is the supported way to reach the kernel; raw <code>svc</code> syscalls are not a stable ABI.</li>
+    <li><strong>Linux</strong> (arm64 or x86-64): a static ELF with no libc at all. A small platform file makes raw syscalls (<code>svc #0</code> or <code>syscall</code>).</li>
+</ul>
 
 <h3>Why?</h3>
 
@@ -25,12 +30,16 @@
 
 <h2>Requirements</h2>
 
-<ul>
-    <li>A Mac with an <strong>Apple Silicon</strong> (arm64) processor</li>
-    <li>macOS with the Xcode Command Line Tools (<code>clang</code>, <code>ld</code>, <code>make</code>)</li>
-</ul>
+<table>
+    <thead><tr><th>Target</th><th>Runs on</th><th>Build tools</th></tr></thead>
+    <tbody>
+        <tr><td><code>darwin-arm64</code></td><td>Apple Silicon Macs</td><td>Xcode Command Line Tools (<code>clang</code>, <code>make</code>)</td></tr>
+        <tr><td><code>linux-arm64</code></td><td>Raspberry Pi, Graviton, Ampere, Asahi, Docker on Apple Silicon</td><td>GNU binutils (<code>as</code>, <code>ld</code>), <code>make</code></td></tr>
+        <tr><td><code>linux-x86_64</code></td><td>Most PCs and servers</td><td>GNU binutils (<code>as</code>, <code>ld</code>), <code>make</code></td></tr>
+    </tbody>
+</table>
 
-<p>You don't need PHP, Composer, Node, or Docker. If the Command Line Tools are missing, install them:</p>
+<p>You don't need PHP, Composer, Node, or Docker, and on Linux you don't need a C compiler either. On a Mac without the Command Line Tools, install them:</p>
 
 <pre><code class="language-shell">xcode-select --install</code></pre>
 
@@ -40,17 +49,31 @@
 
 <pre><code class="language-shell">cd LaravelAssembly
 
-make                 # assemble every .s file and link bin/laravel
-./artisan serve      # build (if needed) and start the server</code></pre>
+make                 # assemble and link bin/laravel-&lt;os&gt;-&lt;arch&gt; for this machine
+./artisan serve      # build (if needed) and start the server
+./artisan test       # start the server and run the HTTP smoke tests</code></pre>
+
+<h3>Choosing a Target</h3>
+
+<p>The build targets the machine you are on. Set <code>OS</code> and <code>ARCH</code> to build for another one; on Linux this uses the <code>aarch64-linux-gnu-</code> or <code>x86_64-linux-gnu-</code> binutils (override with <code>CROSS=</code>, <code>AS=</code> or <code>LD=</code>):</p>
+
+<pre><code class="language-shell">make OS=linux ARCH=arm64     # bin/laravel-linux-arm64
+make OS=linux ARCH=x86_64    # bin/laravel-linux-x86_64
+make OS=darwin ARCH=arm64    # bin/laravel-darwin-arm64 (on a Mac)
+
+# run an arm64 build on an x86-64 Linux box through qemu-user
+OS=linux ARCH=arm64 RUNNER=qemu-aarch64 ./artisan serve</code></pre>
 
 <p>You should see the familiar banner:</p>
 
 <pre><code class="language-shell">   INFO  Server running on [http://127.0.0.1:8000].
 
-  Laravel/Assembly — native arm64 Mach-O, no PHP was harmed.
+  Laravel/Assembly — native arm64 Mach-O for macOS, no PHP was harmed.
   Press Ctrl+C to stop the server</code></pre>
 
 <p>Open <a href="/">http://127.0.0.1:8000</a> in your browser. Each request is logged in the terminal with its status and how long it took:</p>
+
+<p>On Linux the timestamps are UTC, because there is no libc to read the time zone database.</p>
 
 <pre><code class="language-shell">  2026-12-03 14:43:06 GET /posts ...................................... 200 ~ 0.16ms
   2026-12-03 14:43:07 GET /css/app.css ................................ 200 ~ 0.05ms
@@ -64,13 +87,13 @@ make                 # assemble every .s file and link bin/laravel
 
 <pre><code class="language-http">HTTP/1.1 200 OK
 Content-Type: application/json
-Content-Length: 142
+Content-Length: 155
 X-Powered-By: Laravel/Assembly (arm64)
 X-Frame-Options: SAMEORIGIN
 X-Content-Type-Options: nosniff
 Connection: close
 
-{"app":"Laravel/Assembly","framework":"Laravel/Assembly","version":"1.0.0","arch":"arm64","php":null,"requests":3,"uptime_seconds":12,"routes":11}</code></pre>
+{"app":"Laravel/Assembly","framework":"Laravel/Assembly","version":"1.0.0","arch":"arm64","os":"macOS","php":null,"requests":3,"uptime_seconds":12,"routes":11}</code></pre>
 
 <h2>Next Steps</h2>
 

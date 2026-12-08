@@ -1,0 +1,11 @@
+<p>{{ 42 }} {{ -7 }} {{ 0 }} {{ 1234567890123 }}</p>
+<p>{{ 'single \'quoted\' \\ back' }}</p>
+<p>{{ "double \"quoted\"\ttab" }}</p>
+<p>[{{ true }}] [{{ false }}] [{{ null }}] [{{ TRUE }}] [{{ Null }}]</p>
+@php($name = 'Ada')
+@php($user = ['first' => 'Grace', 'tags' => ['a', 'b']])
+<p>{{ "Hello $name!" }} {{ "Hi {$name}." }} {{ "Tag: {$user['tags'][1]}" }}</p>
+<p>{{ 'no $interpolation here' }}</p>
+<p>{!! json_encode([1, 'two', true, null, ['k' => 'v']]) !!}</p>
+<p>{!! json_encode(['a' => 1, 'b' => [], 'c' => 'q"uote</']) !!}</p>
+<p>{{ [1, 2, 3][1] }} {{ ['x' => 'y']['x'] }}</p>

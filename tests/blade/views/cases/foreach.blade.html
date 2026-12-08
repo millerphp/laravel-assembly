@@ -1,0 +1,23 @@
+@php($fruits = ['apple', 'banana', 'cherry'])
+@php($prices = ['apple' => 3, 'kiwi' => 5])
+<ul>
+@foreach($fruits as $fruit)
+    <li>{{ $loop->iteration }}/{{ $loop->count }} {{ $fruit }} i={{ $loop->index }} r={{ $loop->remaining }} @if($loop->first)first @endif @if($loop->last)last @endif {{ $loop->even ? 'even' : 'odd' }} d={{ $loop->depth }}</li>
+@endforeach
+</ul>
+@foreach($prices as $name => $price)
+<p>{{ $name }}: {{ $price }}</p>
+@endforeach
+<p>leaked: {{ $fruit }} {{ $name }}</p>
+@foreach([[1, 2], [3]] as $row)
+    @foreach($row as $cell)
+        <i>{{ $loop->parent->iteration }}.{{ $loop->iteration }} depth {{ $loop->depth }} = {{ $cell }}</i>
+    @endforeach
+@endforeach
+@foreach((object) ['a' => 1, 'b' => 2] as $k => $v)
+{{ $k }}={{ $v }};
+@endforeach
+@foreach([] as $never)
+    never
+@endforeach
+<p>[{{ $loop ?? 'no loop' }}]</p>

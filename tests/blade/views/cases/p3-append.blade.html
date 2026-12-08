@@ -1,0 +1,13 @@
+@extends('layouts.base')
+@section('title')
+Appended
+@endsection
+@section('content')
+    <p>one</p>
+@append
+@section('content')
+    <p>two</p>
+@append
+@section('footer')
+    replaced footer
+@overwrite

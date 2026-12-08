@@ -1,0 +1,33 @@
+@for($i = 0; $i < 3; $i++)
+    <i>{{ $i }}</i>
+@endfor
+@php($j = 3)
+@while($j > 0)
+    <b>{{ $j-- }}</b>
+@endwhile
+@forelse(['x', 'y'] as $item)
+    <li>{{ $loop->iteration }} {{ $item }}</li>
+@empty
+    <li>nothing</li>
+@endforelse
+@forelse([] as $item)
+    <li>{{ $item }}</li>
+@empty
+    <li>empty list</li>
+@endforelse
+@foreach([1, 2, 3, 4, 5, 6] as $v)
+    @continue($v == 2)
+    @if($v == 3)
+        @continue
+    @endif
+    @break($v == 5)
+    <s>{{ $v }}</s>
+@endforeach
+@for($k = 10; $k > 0; $k -= 4)
+{{ $k }}
+@endfor
+@foreach(['a' => ['x' => 1], 'b' => ['x' => 2]] as $key => $row)
+    @foreach($row as $col => $val)
+        {{ $key }}.{{ $col }}={{ $val }} parent={{ $loop->parent->index }} {{ $loop->parent->first ? 'pf' : '' }}
+    @endforeach
+@endforeach

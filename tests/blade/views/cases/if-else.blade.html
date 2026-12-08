@@ -1,0 +1,21 @@
+@if($app_name)
+    <p>has name</p>
+@else
+    <p>no name</p>
+@endif
+@if(!$app_name)
+    <p>negated</p>
+@else
+    <p>not negated</p>
+@endif
+<ul>
+@if('outer')
+    <li>outer</li>
+    @if('')
+        <li>inner true</li>
+    @else
+        <li>inner false</li>
+    @endif
+@endif
+</ul>
+<span>@if('0')zero is truthy?@else zero is falsy @endif</span>

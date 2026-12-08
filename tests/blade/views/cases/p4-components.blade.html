@@ -1,0 +1,28 @@
+@php($kind = 'warning')
+@php($msg = 'Watch out <now>')
+<x-alert type="error" message="Static message" class="mb-4" id="a1"/>
+<x-alert :type="$kind" :message="$msg">
+    <strong>extra</strong> slot content
+</x-alert>
+<x-button>Save</x-button>
+<x-button secondary class="w-full" type="submit">Cancel</x-button>
+<x-card>
+    <x-slot:header class="bold">Title here</x-slot:header>
+    Body text
+    <x-slot name="footer">Foot</x-slot>
+</x-card>
+<x-card>Just a body</x-card>
+<x-form.input name="email" :value="'a@b.c'" class="wide" required data-x="1"/>
+<x-form.input name="plain"/>
+<x-badge></x-badge>
+<x-badge class="b">{{ 1 + 1 }}</x-badge>
+<x-list color="red">
+    <x-item>Inherits red</x-item>
+</x-list>
+<x-item>Default gray</x-item>
+<x-dynamic-component component="badge" class="dyn">dynamic</x-dynamic-component>
+<x-alert ::message="js" message="m" x-on:click="go()"/>
+@php($n = 0)
+@foreach(['a', 'b'] as $letter)
+    <x-badge>{{ $letter }}{{ $loop->index }}</x-badge>
+@endforeach

@@ -3,7 +3,7 @@
 // ============================================================================
 .include "laravel.inc"
 
-.section __DATA,__const
+SECTION_CONST
 .p2align 3
 .globl _app_middleware
 _app_middleware:

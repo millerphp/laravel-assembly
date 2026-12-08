@@ -1,0 +1,20 @@
+@php($active = true)
+@php($error = false)
+<span @class(['p-4', 'font-bold' => $active, 'text-red' => $error, 'bg-white'])></span>
+<span @style(['color: red', 'font-weight: bold' => $active, 'display: none' => $error])></span>
+<input type="checkbox" @checked($active) />
+<input type="checkbox" @checked(false) />
+<option @selected('a' == 'a')>A</option>
+<button @disabled($error)>Go</button>
+<input @readonly(1 + 1 == 2) @required(true) />
+@once
+    <script>once</script>
+@endonce
+@foreach([1, 2, 3] as $n)
+    @once
+        <p>only the first time ({{ $n }})</p>
+    @endonce
+@endforeach
+<script>var data = @json(['a' => 1, 'b' => 'x</script>']);</script>
+<script>var list = @json([1, 2]);</script>
+<div x-data="{{ json_encode(['open' => false]) }}"></div>
