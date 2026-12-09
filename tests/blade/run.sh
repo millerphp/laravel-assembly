@@ -33,14 +33,24 @@ fi
 pass=0 fail=0 failed=""
 for c in $cases; do
     want=tests/blade/expected/$c.html
-    if [ ! -f "$want" ]; then
+    md5=tests/blade/expected/$c.md5     # outputs above 1 MiB: "md5 size"
+    if [ ! -f "$want" ] && [ ! -f "$md5" ]; then
         printf '  \033[33m?\033[0m %s (no golden; run make golden)\n' "$c"
         fail=$((fail + 1)); failed="$failed $c"; continue
     fi
     # per-case session state (errors, old input, session, user): see tests/blade/oracle/session.php
     state=tests/blade/state/$c.tsv
     [ -f "$state" ] || state=
-    BLADE_STATE=$state $RUNNER "$BIN" view:render "cases.$c" > "$TMP/$c.html" 2>"$TMP/$c.err"
+    # per-case environment: a first line `{{-- env: NAME=value ... --}}`
+    # (the oracle renders such a case in a child PHP with memory_limit =
+    # MEMORY_REQUEST_LIMIT, else MEMORY_LIMIT)
+    caseenv=$(sed -n '1s/^{{--[[:space:]]*env:[[:space:]]*\(.*[^[:space:]]\)[[:space:]]*--}}.*/\1/p' "tests/blade/views/cases/$c.blade.html")
+    BLADE_STATE=$state env $caseenv $RUNNER "$BIN" view:render "cases.$c" > "$TMP/$c.html" 2>"$TMP/$c.err"
+    if [ -f "$md5" ]; then
+        printf '%s %s\n' "$(md5sum < "$TMP/$c.html" | cut -c1-32)" "$(wc -c < "$TMP/$c.html" | tr -d ' ')" > "$TMP/$c.sum"
+        want=$md5
+        cp "$TMP/$c.sum" "$TMP/$c.html"
+    fi
     if cmp -s "$want" "$TMP/$c.html"; then
         pass=$((pass + 1))
         printf '  \033[32m✓\033[0m %s\n' "$c"

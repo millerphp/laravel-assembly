@@ -55,6 +55,22 @@ FN \name
     call _h_iarg
 .endm
 
+# argument i as int|float (Z_PARAM_NUMBER) -> rax type (V_INT / V_FLOAT), rdx
+.macro NARG i
+    ARG \i
+    call _h_num
+    test rax, rax
+    jz Lh_err_args
+.endm
+
+# argument i as a float (Z_PARAM_DOUBLE) -> rax bits
+.macro DARG i
+    NARG \i
+    mov rdi, rax
+    mov rsi, rdx
+    call _h_as_dbl
+.endm
+
 # at least n arguments
 .macro NEED n
     cmp r12, \n
@@ -96,9 +112,6 @@ FN \name
     mov esi, \len
 .endm
 
-BSS _h_numbuf, 96, 4                # digits for number formatting
-BSS _h_spec, 48, 3                  # the sprintf conversion being parsed
-BSS _h_sb, 24, 3                    # string builder: buf, len, cap
 
 .equ SP_LEFT,  0
 .equ SP_PLUS,  8
@@ -118,6 +131,12 @@ h_dash:    .ascii "-"
 h_minus:   .ascii "-"
 h_plus:    .ascii "+"
 h_dots:    .ascii "..."
+.p2align 3
+h_pow10:   .quad 1, 10, 100, 1000, 10000, 100000, 1000000, 10000000
+           .quad 100000000, 1000000000, 10000000000, 100000000000
+           .quad 1000000000000, 10000000000000, 100000000000000
+           .quad 1000000000000000, 10000000000000000, 100000000000000000
+           .quad 1000000000000000000, 0x8AC7230489E80000
 h_at:      .ascii "@"
 h_sp_at:   .ascii " at "
 hs_ies:    .ascii "ies"
@@ -154,6 +173,11 @@ Lh_bool:                            # rax = 0 / nonzero
 Lh_int:                             # rax = n
     mov rdx, rax
     mov eax, V_INT
+    xor ecx, ecx
+    LEAVE
+Lh_float:                           # rax = bits
+    mov rdx, rax
+    mov eax, V_FLOAT
     xor ecx, ecx
     LEAVE
 Lh_sb:                              # the string builder's contents
@@ -574,6 +598,62 @@ _h_iarg:
 1:  mov rax, rcx
     ret
 
+# (type, value) _h_num(t, a, b) — Z_PARAM_NUMBER: ints and floats as they
+# are, bool/null as ints, numeric strings (no trailing data); type 0 for
+# anything else
+_h_num:
+    cmp rdi, V_INT
+    je 1f
+    cmp rdi, V_FLOAT
+    je 1f
+    cmp rdi, V_BOOL
+    je 2f
+    cmp rdi, V_NULL
+    je 3f
+    cmp rdi, V_UNDEF
+    je 3f
+    cmp rdi, V_STR
+    je 4f
+    xor eax, eax
+    ret
+1:  mov rax, rdi
+    mov rdx, rsi
+    ret
+2:  mov eax, V_INT
+    mov rdx, rsi
+    ret
+3:  mov eax, V_INT
+    xor edx, edx
+    ret
+4:  mov rdi, rsi
+    mov rsi, rdx
+    xor edx, edx
+    jmp _num_scan
+
+# bits _h_as_dbl(type, value) — leaf; an _h_num result as a double
+_h_as_dbl:
+    cmp rdi, V_INT
+    jne 1f
+    cvtsi2sd xmm0, rsi
+    movq rax, xmm0
+    ret
+1:  mov rax, rsi
+    ret
+
+# (exact, bits) _h_exact(n) — leaf; (double)n, and whether it converts back
+_h_exact:
+    cvtsi2sd xmm0, rdi
+    movq rdx, xmm0
+    mov rax, 0x43e0000000000000     # 2^63
+    movq xmm1, rax
+    xor eax, eax
+    ucomisd xmm0, xmm1
+    jae 1f
+    cvttsd2si rcx, xmm0
+    cmp rcx, rdi
+    sete al
+1:  ret
+
 # ptr _h_alloc(n) — arena memory; 0 (and the error set) when exhausted
 _h_alloc:
     sub rsp, 8
@@ -839,7 +919,7 @@ _sb_start:
     cmovae rbx, rdi
     mov rdi, rbx
     call _h_alloc
-    lea rcx, [rip + _h_sb]
+    TLA rcx, T_h_sb
     mov qword ptr [rcx], rax
     mov qword ptr [rcx + 8], 0
     test rax, rax
@@ -851,7 +931,7 @@ _sb_start:
 
 # (ptr, len) _sb_done()
 _sb_done:
-    lea rcx, [rip + _h_sb]
+    TLA rcx, T_h_sb
     mov rax, qword ptr [rcx]
     mov rdx, qword ptr [rcx + 8]
     test rax, rax
@@ -865,7 +945,7 @@ _sb_put:
     ENTER
     mov rbx, rdi
     mov r12, rsi
-    LA r13, _h_sb
+    TLA r13, T_h_sb
     mov rax, qword ptr [r13 + 8]    # len
     add rax, r12                    # needed
     mov rcx, qword ptr [r13 + 16]   # cap
@@ -1041,7 +1121,7 @@ _h_sp_emit:
     mov r12, rsi
     mov r13, rdx
     mov r14, rcx
-    LA rax, _h_spec
+    TLA rax, T_h_spec
     mov r15, qword ptr [rax + SP_WIDTH]
     sub r15, r12
     sub r15, r14
@@ -1133,6 +1213,8 @@ HANDLER _bf_is_numeric
     NEED 1
     mov rax, qword ptr [rbx]
     cmp rax, V_INT
+    je Lh_true
+    cmp rax, V_FLOAT
     je Lh_true
     cmp rax, V_STR
     jne Lh_false
@@ -1447,41 +1529,111 @@ HANDLER _bf_array_sum
     mov rcx, r15
     jmp Lh_value
 
-# range(start, end, step = 1) — integers
+# range(start, end, step = 1) — PHP 8.3+: ints, or floats when an end is a
+# float or the step is not integral (size = round((hi - lo) / step + 1),
+# element i = start +- i * step). Non-numeric strings count as 0.
+#   r15 step magnitude (int), V24 step as a double, V25 step not integral,
+#   V26 step negative; then r13/rbx start (int / bits), r14/r12 end
 HANDLER _bf_range
     NEED 2
-    IARG 0, 0
-    mov r13, rax
-    IARG 1, 0
-    mov r14, rax
-    IARG 2, 1
+    mov r15d, 1
+    mov rax, 0x3ff0000000000000
+    mov qword ptr [rsp + V24], rax
+    mov qword ptr [rsp + V25], 0
+    mov qword ptr [rsp + V26], 0
+    cmp r12, 3
+    jb 5f
+    NARG 2
+    cmp rax, V_FLOAT
+    jne 3f
+    mov rcx, rdx
+    shr rcx, 52
+    and ecx, 0x7ff
+    cmp ecx, 0x7ff
+    je 97f
+    mov rcx, rdx
+    shr rcx, 63
+    mov qword ptr [rsp + V26], rcx
+    btr rdx, 63
+    mov qword ptr [rsp + V24], rdx
+    mov rdi, rdx
+    call _flt_to_int
     mov r15, rax
-    neg rax
-    cmovns r15, rax                 # |step|
+    cvtsi2sd xmm0, r15
+    movq xmm1, qword ptr [rsp + V24]
+    xor ecx, ecx
+    ucomisd xmm0, xmm1
+    setne cl
+    mov qword ptr [rsp + V25], rcx
+    jmp 4f
+3:  mov r15, rdx
     test r15, r15
-    jz Lh_err_args
+    jns 31f
+    neg r15
+    js 97f                          # PHP_INT_MIN
+    mov qword ptr [rsp + V26], 1
+31: cvtsi2sd xmm0, r15
+    movq qword ptr [rsp + V24], xmm0
+4:  mov rax, qword ptr [rsp + V24]
+    add rax, rax
+    jz 97f                          # 0
+5:  ARG 0
+    call _h_range_in
+    test rax, rax
+    jz 97f
+    mov qword ptr [rsp + V27], rax
+    mov r13, rdx                    # start: int, bits
+    mov r14, rcx
+    ARG 1
+    call _h_range_in
+    test rax, rax
+    jz 97f
+    mov qword ptr [rsp + V28], rax
+    mov rbx, r14
+    mov r14, rdx                    # end: int, bits
+    mov r12, rcx
+    cmp qword ptr [rsp + V27], V_FLOAT
+    je 20f
+    cmp qword ptr [rsp + V28], V_FLOAT
+    je 20f
+    cmp qword ptr [rsp + V25], 0
+    jne 20f
+# ints
+    cmp r13, r14
+    jg 11f
+    jl 12f
+    mov qword ptr [rsp + V24], 1    # one element
+    jmp 13f
+11: mov rax, r13                    # decreasing
+    sub rax, r14
+    cmp rax, r15
+    jb 98f
+    neg r15
+    jmp 14f
+12: cmp qword ptr [rsp + V26], 0
+    jne 99f
     mov rax, r14
     sub rax, r13
-    cmp r14, r13
-    jge 0f
-    neg rax                         # |end - start|
-0:  xor edx, edx
-    div r15
-    inc rax                         # element count
+    cmp rax, r15
+    jb 98f
+14: mov rcx, r15
+    test rcx, rcx
+    jns 141f
+    neg rcx
+141: xor edx, edx
+    div rcx
+    inc rax
     mov qword ptr [rsp + V24], rax
-    cmp rax, 0x100000
-    ja Lh_err_args
-    cmp r14, r13
-    jge 1f
-    neg r15
-1:  mov rdi, qword ptr [rsp + V24]
+13: cmp qword ptr [rsp + V24], 0x100000
+    ja 96f
+    mov rdi, qword ptr [rsp + V24]
     inc rdi
     call _arr_new
     test rax, rax
     jz Lh_oom
     mov qword ptr [rsp + V25], rax
-2:  cmp qword ptr [rsp + V24], 0
-    je 3f
+15: cmp qword ptr [rsp + V24], 0
+    je 16f
     mov rdi, qword ptr [rsp + V25]
     mov esi, V_INT
     mov rdx, r13
@@ -1489,9 +1641,138 @@ HANDLER _bf_range
     call _h_push_value
     add r13, r15
     dec qword ptr [rsp + V24]
-    jmp 2b
-3:  mov rax, qword ptr [rsp + V25]
+    jmp 15b
+16: mov rax, qword ptr [rsp + V25]
     jmp Lh_arr
+# floats: rbx start, r12 end (bits), V24 step; V27 direction, V28 size,
+# V26 i
+20: movq xmm0, rbx
+    movq xmm1, r12
+    mov qword ptr [rsp + V27], 1
+    ucomisd xmm0, xmm1
+    ja 21f
+    jb 22f
+    mov edi, 2
+    call _arr_new
+    test rax, rax
+    jz Lh_oom
+    mov qword ptr [rsp + V25], rax
+    mov rdi, rax
+    mov esi, V_FLOAT
+    mov rdx, rbx
+    xor ecx, ecx
+    call _h_push_value
+    jmp 16b
+21: mov qword ptr [rsp + V27], -1   # decreasing
+    subsd xmm0, xmm1
+    jmp 23f
+22: cmp qword ptr [rsp + V26], 0
+    jne 99f
+    subsd xmm1, xmm0
+    movapd xmm0, xmm1
+23: movq xmm2, qword ptr [rsp + V24]
+    ucomisd xmm0, xmm2
+    jp 231f
+    jb 98f
+231: divsd xmm0, xmm2               # size = round((hi - lo) / step + 1)
+    mov rax, 0x3ff0000000000000
+    movq xmm4, rax
+    addsd xmm0, xmm4
+    mov rax, 0x4130000000000000     # 2^20
+    movq xmm4, rax
+    ucomisd xmm0, xmm4
+    jae 96f
+    movq rdi, xmm0
+    xor esi, esi
+    mov edx, 1
+    call _flt_round
+    movq xmm0, rax
+    cvttsd2si rax, xmm0
+    mov qword ptr [rsp + V28], rax
+    lea rdi, [rax + 1]
+    call _arr_new
+    test rax, rax
+    jz Lh_oom
+    mov qword ptr [rsp + V25], rax
+    mov qword ptr [rsp + V26], 0    # i
+24: mov rax, qword ptr [rsp + V26]
+    cmp rax, qword ptr [rsp + V28]
+    jae 16b
+    movq xmm0, rbx                  # element 0 = start
+    test rax, rax
+    jz 26f
+    cvtsi2sd xmm0, rax              # element i = start +- i * step
+    movq xmm2, qword ptr [rsp + V24]
+    mulsd xmm0, xmm2
+    movq xmm1, rbx
+    cmp qword ptr [rsp + V27], 0
+    jl 25f
+    addsd xmm1, xmm0
+    movapd xmm0, xmm1
+    movq xmm1, r12
+    ucomisd xmm0, xmm1
+    ja 16b
+    jmp 26f
+25: subsd xmm1, xmm0
+    movapd xmm0, xmm1
+    movq xmm1, r12
+    ucomisd xmm0, xmm1
+    jp 26f
+    jb 16b
+26: mov rdi, qword ptr [rsp + V25]
+    mov esi, V_FLOAT
+    movq rdx, xmm0
+    xor ecx, ecx
+    call _h_push_value
+    inc qword ptr [rsp + V26]
+    jmp 24b
+96: LSTR rdi, "range(): The supplied range exceeds the maximum array size"
+    call _val_set_error
+    jmp Lh_null
+97: LSTR rdi, "range(): Argument must be a finite, non-zero number"
+    call _val_set_error
+    jmp Lh_null
+98: LSTR rdi, "range(): Argument #3 ($step) must be less than the range spanned by argument #1 ($start) and argument #2 ($end)"
+    call _val_set_error
+    jmp Lh_null
+99: LSTR rdi, "range(): Argument #3 ($step) must be greater than 0 for increasing ranges"
+    call _val_set_error
+    jmp Lh_null
+
+# (type, int, bits) _h_range_in(t, a, b) — a range() end: V_INT or V_FLOAT
+# (finite), 0 when invalid
+_h_range_in:
+    sub rsp, 8
+    cmp rdi, V_STR
+    jne 1f
+    test rdx, rdx
+    jz 3f                           # "" is 0
+    mov rdi, rsi
+    mov rsi, rdx
+    xor edx, edx
+    call _num_scan
+    test rax, rax
+    jnz 2f
+3:  mov eax, V_INT                  # non-numeric strings: 0
+    xor edx, edx
+    jmp 2f
+1:  call _h_num
+    test rax, rax
+    jz 9f
+2:  cmp rax, V_FLOAT
+    je 4f
+    cvtsi2sd xmm0, rdx
+    movq rcx, xmm0
+    jmp 9f
+4:  mov rcx, rdx
+    mov r8, rdx
+    shr r8, 52
+    and r8d, 0x7ff
+    cmp r8d, 0x7ff
+    jne 9f
+    xor eax, eax
+9:  add rsp, 8
+    ret
 
 # implode(separator, array) / implode(array) / join
 HANDLER _bf_implode
@@ -1746,15 +2027,17 @@ HANDLER _bf_str_repeat
     mov r15, rax
     test r15, r15
     js Lh_err_args
-    cmp r15, 0x400000
-    ja Lh_oom
-    mov rax, r14
-    imul rax, r15
+    test r14, r14                           # str_repeat('', n) is '' at once (PHP)
+    jnz 4f
+    xor r15d, r15d
+4:  mov rax, r14                            # no cap but the memory manager's
+    mul r15                                 # rdx = the high half
     mov qword ptr [rsp + V24], rax
-    cmp rax, 0x400000
-    ja Lh_oom
-    mov rdi, rax
-    call _h_alloc
+    mov rdi, -1                             # overflow: certainly too big
+    test rdx, rdx
+    jnz 3f
+    lea rdi, [rax + 1]
+3:  call _h_alloc
     test rax, rax
     jz Lh_null
     mov qword ptr [rsp + V25], rax
@@ -2001,87 +2284,220 @@ HANDLER _bf_json_encode
     NEED 1
     ARG 0
     call _val_json
+    test rdx, rdx
+    jz Lh_false                     # INF / NAN / bad UTF-8: false
     jmp Lh_str
 
 # number_format(num, decimals = 0, decimal_separator = ".", thousands_separator = ",")
+# PHP's two paths: ints (and floats >= 2^52 that fit) are formatted exactly,
+# rounding half up for negative decimals; other floats are rounded with
+# round() and printed with "%.*F" (php_conv_fp: at most 318 digits, then
+# zeros)
+#   r13 decimals, r14 negative, r15/V24 decimal separator, V25/V26
+#   thousands separator, V27/V28 scratch; rbx/r12 fraction digits
 HANDLER _bf_number_format
     NEED 1
-    IARG 0, 0
-    mov r13, rax
+    NARG 0
+    mov qword ptr [rsp + V27], rax
+    mov qword ptr [rsp + V28], rdx
     IARG 1, 0
-    xor ecx, ecx
-    test rax, rax
-    cmovl rax, rcx
-    mov r14, rax
-    cmp r14, 64
-    ja Lh_err_args
+    mov r13, rax                    # decimals
+    cmp r13, 65536                  # keep the output in reason
+    jg Lh_err_args
     LA r15, h_dot
     mov qword ptr [rsp + V24], 1
-    cmp r12, 3
-    jb 1f
+    HAS 2, 1f
     SARG 2
     mov r15, rax
     mov qword ptr [rsp + V24], rdx
 1:  lea rax, [rip + h_comma]
     mov qword ptr [rsp + V25], rax
     mov qword ptr [rsp + V26], 1
-    cmp r12, 4
-    jb 2f
+    HAS 3, 2f
     SARG 3
     mov qword ptr [rsp + V25], rax
     mov qword ptr [rsp + V26], rdx
-2:  mov rdi, r13
-    test rdi, rdi
-    jns 21f
-    neg rdi
-21: mov esi, 10
-    xor edx, edx
-    LA rcx, _h_numbuf
-    call _h_utoa
-    mov qword ptr [rsp + V27], rax  # digit count
-    lea rdi, [r14 + 32]
-    call _sb_start
+2:  cmp qword ptr [rsp + V27], V_INT
+    je 10f
+    movq xmm0, qword ptr [rsp + V28] # a float >= 2^52 that fits: the int path
+    mov rax, qword ptr [rsp + V28]
+    btr rax, 63
+    movq xmm1, rax
+    mov rax, 0x4330000000000000     # 2^52
+    movq xmm2, rax
+    ucomisd xmm1, xmm2
+    jp 20f                          # NAN
+    jb 20f
+    mov rax, 0x43e0000000000000     # 2^63
+    movq xmm2, rax
+    ucomisd xmm0, xmm2
+    jae 20f
+    mov rax, 0xc3e0000000000000     # -2^63
+    movq xmm2, rax
+    ucomisd xmm0, xmm2
+    jb 20f
+    cvttsd2si rax, xmm0
+    mov qword ptr [rsp + V28], rax
+# ints: V28 = n
+10: mov rax, qword ptr [rsp + V28]
+    mov r14, rax
+    shr r14, 63                     # negative
+    mov rcx, rax
+    neg rcx
+    test rax, rax
+    cmovl rax, rcx                  # |n| as unsigned (INT64_MIN stays 2^63)
+    mov qword ptr [rsp + V27], rax
     test r13, r13
-    jns 3f
+    jns 13f
+    cmp r13, -19                    # round to tens, hundreds, ...
+    jge 11f
+    mov qword ptr [rsp + V27], 0
+    jmp 12f
+11: mov rcx, r13
+    neg rcx
+    LA r8, h_pow10
+    mov r8, qword ptr [r8 + rcx * 8] # power
+    mov r9, r8
+    shr r9, 1                       # half
+    xor edx, edx
+    div r8                          # rdx = rest
+    imul rax, r8
+    cmp rdx, r9
+    jb 111f
+    add rax, r8                     # (wraps like PHP's unsigned math)
+111: mov qword ptr [rsp + V27], rax
+12: cmp qword ptr [rsp + V27], 0
+    jne 13f
+    xor r14d, r14d
+13: mov rdi, qword ptr [rsp + V27]
+    mov esi, 10
+    xor edx, edx
+    TLA rcx, T_h_numbuf
+    call _h_utoa
+    mov rsi, rax                    # integral digits
+    TLA rdi, T_h_numbuf
+    xor edx, edx                    # no fraction digits
+    xor ecx, ecx
+    jmp 40f
+# floats: V28 = bits
+20: mov rax, qword ptr [rsp + V28]
+    mov rcx, rax
+    btr rcx, 63
+    mov rdx, rax
+    shr rdx, 52                     # nan / inf (no sign)
+    and edx, 0x7ff
+    cmp edx, 0x7ff
+    jne 21f
+    mov rdx, 0x000fffffffffffff
+    test rax, rdx
+    jnz 212f
+    LSTR rax, "inf"
+    jmp 211f
+212: LSTR rax, "nan"
+211: mov edx, 3
+    jmp Lh_str
+21: mov r14, rax
+    shr r14, 63                     # negative (0 and -0 are not)
+    test rcx, rcx
+    jnz 22f
+    xor r14d, r14d
+22: mov rdi, rcx                    # round(|d|, decimals)
+    mov rsi, r13
+    mov edx, 1
+    call _flt_round
+    mov rcx, rax
+    add rcx, rcx
+    jnz 221f
+    xor r14d, r14d
+221: mov qword ptr [rsp + V27], rax
+    mov edi, 720
+    call _h_alloc
+    test rax, rax
+    jz Lh_null
+    mov qword ptr [rsp + V28], rax
+    test r13, r13
+    jns 222f
+    xor r13d, r13d
+222: mov rdi, qword ptr [rsp + V27]
+    mov esi, 70                     # 'F'
+    mov rdx, r13
+    mov rcx, qword ptr [rsp + V28]
+    call _flt_conv_fp
+    mov r8, rax                     # length
+    mov rsi, rax
+    xor edx, edx
+    xor ecx, ecx
+    test r13, r13
+    jz 24f
+    mov r10, qword ptr [rsp + V28]
+    xor r9d, r9d                    # the point
+23: cmp byte ptr [r10 + r9], 46
+    je 231f
+    inc r9
+    jmp 23b
+231: mov rsi, r9
+    lea rdx, [r10 + r9 + 1]
+    mov rcx, r8
+    sub rcx, r9
+    dec rcx
+24: mov rdi, qword ptr [rsp + V28]
+# emit: rdi/rsi integral digits, rdx/rcx fraction digits, r13 decimals, r14 sign
+40: mov qword ptr [rsp + V27], rdi
+    mov qword ptr [rsp + V28], rsi
+    mov rbx, rdx
+    mov r12, rcx
+    xor eax, eax
+    test r13, r13
+    cmovg rax, r13
+    lea rdi, [rsi + rsi]
+    add rdi, rax
+    add rdi, 16
+    call _sb_start
+    test r14, r14
+    jz 41f
     mov edi, 45
     call _sb_byte
-3:  mov rax, qword ptr [rsp + V27]  # first group: 1-3 digits
+41: mov rax, qword ptr [rsp + V28]  # first group: 1-3 digits
     xor edx, edx
     mov ecx, 3
     div rcx
     test rdx, rdx
-    jnz 4f
+    jnz 42f
     mov edx, 3
-4:  mov qword ptr [rsp + V28], rdx
-    LA rbx, _h_numbuf
-    mov r12, qword ptr [rsp + V27]
-    mov rdi, rbx
+42: mov rdi, qword ptr [rsp + V27]
     mov rsi, rdx
+    add qword ptr [rsp + V27], rdx
+    sub qword ptr [rsp + V28], rdx
     call _sb_put
-    add rbx, qword ptr [rsp + V28]
-    sub r12, qword ptr [rsp + V28]
-5:  test r12, r12
-    jz 6f
+43: cmp qword ptr [rsp + V28], 0
+    je 44f
     mov rdi, qword ptr [rsp + V25]
     mov rsi, qword ptr [rsp + V26]
     call _sb_put
-    mov rdi, rbx
+    mov rdi, qword ptr [rsp + V27]
     mov esi, 3
     call _sb_put
-    add rbx, 3
-    sub r12, 3
-    jmp 5b
-6:  test r14, r14
-    jz Lh_sb
+    add qword ptr [rsp + V27], 3
+    sub qword ptr [rsp + V28], 3
+    jmp 43b
+44: test r13, r13
+    jle Lh_sb
     mov rdi, r15
     mov rsi, qword ptr [rsp + V24]
     call _sb_put
+    mov rdi, rbx
+    mov rsi, r12
+    call _sb_put
     mov edi, 48
-    mov rsi, r14
+    mov rsi, r13
+    sub rsi, r12
     call _sb_fill
     jmp Lh_sb
 
-# max(...) / min(...) — several values, or one array
+# max(...) / min(...) — one array (zend_hash_minmax), two values (PHP's
+# frameless max/min: ints and floats compared as numbers when exact), or
+# more (the int / float / generic loop of PHP_FUNCTION(max))
+#   r13 = direction (1 max, -1 min); V25 = best slot
 HANDLER _bf_max
     mov r13, 1
     jmp Lh_extreme
@@ -2089,57 +2505,573 @@ HANDLER _bf_min
     mov r13, -1
 Lh_extreme:
     NEED 1
-    mov r14, rbx                    # values: base, stride, count
-    mov r15d, 24
-    mov qword ptr [rsp + V24], r12
-    cmp r12, 1
-    jne 1f
-    ARR_ARG 0, rax
+    cmp r12, 2
+    je 20f
+    ja 30f
+    ARR_ARG 0, rax                  # one array
     mov rcx, qword ptr [rax + ARR_COUNT]
-    mov qword ptr [rsp + V24], rcx
     mov r14, qword ptr [rax + ARR_ENTRIES]
     add r14, ENT_VAL
-    mov r15d, ENT_SIZE
-1:  cmp qword ptr [rsp + V24], 0
-    je Lh_err_args
-    mov qword ptr [rsp + V25], r14  # best so far
-    lea rax, [r14 + r15]
+    test rcx, rcx
+    jz Lh_err_args
+    mov qword ptr [rsp + V25], r14
+    lea rax, [r14 + ENT_SIZE]
     mov qword ptr [rsp + V26], rax
-    mov rax, qword ptr [rsp + V24]
-    dec rax
-    mov qword ptr [rsp + V27], rax
-2:  cmp qword ptr [rsp + V27], 0
-    je 8f
-    mov rax, qword ptr [rsp + V26]
-    mov rcx, qword ptr [rsp + V25]
+    dec rcx
+    mov qword ptr [rsp + V27], rcx
+1:  cmp qword ptr [rsp + V27], 0
+    je 90f
+    mov rax, qword ptr [rsp + V25]  # compare(best, candidate) * -dir > 0
     mov rdi, qword ptr [rax]
     mov rsi, qword ptr [rax + 8]
     mov rdx, qword ptr [rax + 16]
-    mov r8, qword ptr [rcx + 8]
-    mov r9, qword ptr [rcx + 16]
-    mov rcx, qword ptr [rcx]
+    mov rax, qword ptr [rsp + V26]
+    mov rcx, qword ptr [rax]
+    mov r8, qword ptr [rax + 8]
+    mov r9, qword ptr [rax + 16]
+    call _val_compare
+    mov rcx, r13
+    neg rcx
+    imul rax, rcx
+    test rax, rax
+    jle 2f
+    mov rax, qword ptr [rsp + V26]
+    mov qword ptr [rsp + V25], rax
+2:  add qword ptr [rsp + V26], ENT_SIZE
+    dec qword ptr [rsp + V27]
+    jmp 1b
+# two values: lhs wins when (max) lhs >= rhs / (min) lhs < rhs
+20: lea rax, [rbx + 24]
+    mov qword ptr [rsp + V26], rax
+    mov r8, qword ptr [rbx]
+    mov r14, qword ptr [rbx + 8]
+    mov r9, qword ptr [rbx + 24]
+    mov r15, qword ptr [rbx + 32]
+    cmp r8, V_INT
+    jne 23f
+    cmp r9, V_INT
+    jne 21f
+    xor eax, eax
+    xor edx, edx
+    cmp r14, r15
+    setge al
+    setl dl
+    jmp 28f
+21: cmp r9, V_FLOAT
+    jne 27f
+    mov rdi, r14
+    call _h_exact
+    test rax, rax
+    jz 27f
+    movq xmm0, rdx
+    movq xmm1, r15
+    jmp 26f
+23: cmp r8, V_FLOAT
+    jne 27f
+    movq xmm0, r14
+    cmp r9, V_FLOAT
+    jne 24f
+    movq xmm1, r15
+    jmp 26f
+24: cmp r9, V_INT
+    jne 27f
+    mov rdi, r15
+    call _h_exact
+    test rax, rax
+    jz 27f
+    movq xmm0, r14
+    movq xmm1, rdx
+26: xor eax, eax                    # NAN: neither
+    xor edx, edx
+    ucomisd xmm0, xmm1
+    jp 28f
+    setae al
+    setb dl
+    jmp 28f
+27: mov rdi, qword ptr [rbx]        # generic: compare(lhs, rhs)
+    mov rsi, qword ptr [rbx + 8]
+    mov rdx, qword ptr [rbx + 16]
+    mov rcx, qword ptr [rbx + 24]
+    mov r8, qword ptr [rbx + 32]
+    mov r9, qword ptr [rbx + 40]
+    call _val_compare
+    xor ecx, ecx
+    xor edx, edx
+    cmp rax, 0
+    setl dl
+    setge cl
+    mov rax, rcx
+28: test r13, r13                   # rax: max picks lhs, rdx: min picks lhs
+    cmovle rax, rdx
+    mov rcx, qword ptr [rsp + V26]
+    test rax, rax
+    cmovnz rcx, rbx
+    mov qword ptr [rsp + V25], rcx
+    jmp 90f
+# three or more: V27 mode 0 int (V28 = best int), 1 float (V28 = bits),
+# 2 generic; V26 = i, r14 = args[i], r15 = its value
+30: mov qword ptr [rsp + V25], rbx
+    mov qword ptr [rsp + V26], 1
+    mov r8, qword ptr [rbx]
+    mov rax, qword ptr [rbx + 8]
+    mov qword ptr [rsp + V28], rax
+    mov qword ptr [rsp + V27], 2
+    cmp r8, V_INT
+    jne 31f
+    mov qword ptr [rsp + V27], 0
+    jmp 32f
+31: cmp r8, V_FLOAT
+    jne 32f
+    mov qword ptr [rsp + V27], 1
+32: mov rax, qword ptr [rsp + V26]
+    cmp rax, r12
+    jae 90f
+    lea r14, [rax + rax * 2]
+    lea r14, [rbx + r14 * 8]        # args[i]
+    mov r8, qword ptr [r14]
+    mov r15, qword ptr [r14 + 8]
+    mov rax, qword ptr [rsp + V27]
+    cmp rax, 1
+    jb 33f
+    je 35f
+    jmp 38f
+33: cmp r8, V_INT                   # int mode
+    jne 34f
+    mov rax, qword ptr [rsp + V28]
+    test r13, r13
+    jl 331f
+    cmp rax, r15
+    jge 39f
+    jmp 332f
+331: cmp rax, r15
+    jle 39f
+332: mov qword ptr [rsp + V28], r15
+    mov qword ptr [rsp + V25], r14
+    jmp 39f
+34: cmp r8, V_FLOAT
+    jne 37f
+    mov rdi, qword ptr [rsp + V28]
+    call _h_exact
+    test rax, rax
+    jz 37f
+    mov qword ptr [rsp + V28], rdx
+    mov qword ptr [rsp + V27], 1
+    mov r8, qword ptr [r14]
+    mov r15, qword ptr [r14 + 8]
+35: cmp r8, V_FLOAT                 # float mode
+    jne 36f
+    movq xmm1, r15
+    jmp 351f
+36: cmp r8, V_INT
+    jne 37f
+    mov rdi, r15
+    call _h_exact
+    test rax, rax
+    jz 37f
+    movq xmm1, rdx
+351: movq xmm0, qword ptr [rsp + V28] # max: cur < x, min: cur > x
+    test r13, r13
+    jl 352f
+    ucomisd xmm0, xmm1
+    jp 39f
+    jb 353f
+    jmp 39f
+352: ucomisd xmm1, xmm0
+    jp 39f
+    jb 353f
+    jmp 39f
+353: movq qword ptr [rsp + V28], xmm1
+    mov qword ptr [rsp + V25], r14
+    jmp 39f
+37: mov qword ptr [rsp + V27], 2    # generic: compare(args[i], best) * dir > 0
+38: mov rdi, qword ptr [r14]
+    mov rsi, qword ptr [r14 + 8]
+    mov rdx, qword ptr [r14 + 16]
+    mov rax, qword ptr [rsp + V25]
+    mov r8, qword ptr [rax + 8]
+    mov r9, qword ptr [rax + 16]
+    mov rcx, qword ptr [rax]
     call _val_compare
     imul rax, r13
     test rax, rax
-    jle 3f
-    mov rax, qword ptr [rsp + V26]
-    mov qword ptr [rsp + V25], rax
-3:  add qword ptr [rsp + V26], r15
-    dec qword ptr [rsp + V27]
-    jmp 2b
-8:  mov rax, qword ptr [rsp + V25]
+    jle 39f
+    mov qword ptr [rsp + V25], r14
+39: inc qword ptr [rsp + V26]
+    jmp 32b
+90: mov rax, qword ptr [rsp + V25]
     mov rdx, qword ptr [rax + 8]
     mov rcx, qword ptr [rax + 16]
     mov rax, qword ptr [rax]
     jmp Lh_value
 
+# floatval / doubleval: the (float) cast
+HANDLER _bf_floatval
+    NEED 1
+    ARG 0
+    call _val_to_float
+    jmp Lh_float
+
+HANDLER _bf_is_float
+    NEED 1
+    xor eax, eax
+    cmp qword ptr [rbx], V_FLOAT
+    sete al
+    jmp Lh_bool
+
+HANDLER _bf_pi
+    mov rax, 0x400921fb54442d18
+    jmp Lh_float
+
+HANDLER _bf_sqrt
+    NEED 1
+    DARG 0
+    mov rdi, rax
+    call _m_sqrt
+    jmp Lh_float
+
+HANDLER _bf_is_finite
+    NEED 1
+    DARG 0
+    shr rax, 52
+    and eax, 0x7ff
+    cmp eax, 0x7ff
+    setne al
+    movzx eax, al
+    jmp Lh_bool
+
+HANDLER _bf_is_infinite
+    NEED 1
+    DARG 0
+    add rax, rax
+    mov rcx, 0xffe0000000000000
+    cmp rax, rcx
+    sete al
+    movzx eax, al
+    jmp Lh_bool
+
+HANDLER _bf_is_nan
+    NEED 1
+    DARG 0
+    add rax, rax
+    mov rcx, 0xffe0000000000000
+    cmp rax, rcx
+    seta al
+    movzx eax, al
+    jmp Lh_bool
+
+# fdiv: IEEE division (no error for 0)
+HANDLER _bf_fdiv
+    NEED 2
+    DARG 0
+    mov r13, rax
+    DARG 1
+    movq xmm0, r13
+    movq xmm1, rax
+    divsd xmm0, xmm1
+    movq rax, xmm0
+    jmp Lh_float
+
+HANDLER _bf_fmod
+    NEED 2
+    DARG 0
+    mov r13, rax
+    DARG 1
+    mov rsi, rax
+    mov rdi, r13
+    call _flt_fmod
+    jmp Lh_float
+
+# pow(base, exp): the ** operator
+HANDLER _bf_pow
+    NEED 2
+    mov rcx, qword ptr [rbx + 24]
+    mov r8, qword ptr [rbx + 32]
+    mov r9, qword ptr [rbx + 40]
+    ARG 0
+    call _val_pow
+    jmp Lh_value
+
+# The C math functions PHP calls: musl's, bit for bit (Libm.x86_64.s)
+.macro LIBM1 name, fn
+HANDLER \name
+    NEED 1
+    DARG 0
+    mov rdi, rax
+    call \fn
+    jmp Lh_float
+.endm
+.macro LIBM2 name, fn
+HANDLER \name
+    NEED 2
+    DARG 0
+    mov r13, rax
+    DARG 1
+    mov rsi, rax
+    mov rdi, r13
+    call \fn
+    jmp Lh_float
+.endm
+LIBM1 _bf_exp, _m_exp
+LIBM1 _bf_expm1, _m_expm1
+LIBM1 _bf_log10, _m_log10
+LIBM1 _bf_log1p, _m_log1p
+LIBM1 _bf_sin, _m_sin
+LIBM1 _bf_cos, _m_cos
+LIBM1 _bf_tan, _m_tan
+LIBM1 _bf_asin, _m_asin
+LIBM1 _bf_acos, _m_acos
+LIBM1 _bf_atan, _m_atan
+LIBM1 _bf_sinh, _m_sinh
+LIBM1 _bf_cosh, _m_cosh
+LIBM1 _bf_tanh, _m_tanh
+LIBM1 _bf_asinh, _m_asinh
+LIBM1 _bf_acosh, _m_acosh
+LIBM1 _bf_atanh, _m_atanh
+LIBM2 _bf_atan2, _m_atan2
+LIBM2 _bf_hypot, _m_hypot
+
+# log(num, base = M_E): base 2 → log2, 10 → log10, 1 → NAN, <= 0 → error,
+# else log(num) / log(base) (divsd: inf/inf is the default NaN 0xfff8...)
+HANDLER _bf_log
+    NEED 1
+    DARG 0
+    mov r13, rax
+    cmp r12, 2
+    jae 1f
+    mov rdi, r13
+    call _m_log
+    jmp Lh_float
+1:  DARG 1
+    mov r14, rax
+    mov rcx, 0x4000000000000000     # 2.0
+    cmp r14, rcx
+    jne 2f
+    mov rdi, r13
+    call _m_log2
+    jmp Lh_float
+2:  mov rcx, 0x4024000000000000     # 10.0
+    cmp r14, rcx
+    jne 3f
+    mov rdi, r13
+    call _m_log10
+    jmp Lh_float
+3:  mov rcx, 0x3ff0000000000000     # 1.0
+    cmp r14, rcx
+    jne 4f
+    mov rax, 0x7ff8000000000000     # ZEND_NAN
+    jmp Lh_float
+4:  movq xmm0, r14
+    xorpd xmm1, xmm1
+    ucomisd xmm0, xmm1
+    ja 5f                           # > 0
+    jp 5f                           # NAN
+    LSTR rdi, "log(): Argument #2 ($base) must be greater than 0"
+    call _val_set_error
+    jmp Lh_null
+5:  mov rdi, r13
+    call _m_log
+    mov r13, rax
+    mov rdi, r14
+    call _m_log
+    movq xmm0, r13
+    movq xmm1, rax
+    divsd xmm0, xmm1
+    movq rax, xmm0
+    jmp Lh_float
+
+# deg2rad: (num / 180.0) * M_PI; rad2deg: (num / M_PI) * 180.0
+HANDLER _bf_deg2rad
+    NEED 1
+    DARG 0
+    movq xmm0, rax
+    mov rcx, 0x4066800000000000     # 180.0
+    movq xmm1, rcx
+    divsd xmm0, xmm1
+    mov rcx, 0x400921fb54442d18     # M_PI
+    movq xmm1, rcx
+    mulsd xmm0, xmm1
+    movq rax, xmm0
+    jmp Lh_float
+
+HANDLER _bf_rad2deg
+    NEED 1
+    DARG 0
+    movq xmm0, rax
+    mov rcx, 0x400921fb54442d18     # M_PI
+    movq xmm1, rcx
+    divsd xmm0, xmm1
+    mov rcx, 0x4066800000000000     # 180.0
+    movq xmm1, rcx
+    mulsd xmm0, xmm1
+    movq rax, xmm0
+    jmp Lh_float
+
+# floor / ceil: always a float
+HANDLER _bf_floor
+    NEED 1
+    NARG 0
+    mov rdi, rax
+    mov rsi, rdx
+    call _h_as_dbl
+    mov rdi, rax
+    xor esi, esi
+    call _h_frint
+    jmp Lh_float
+
+HANDLER _bf_ceil
+    NEED 1
+    NARG 0
+    mov rdi, rax
+    mov rsi, rdx
+    call _h_as_dbl
+    mov rdi, rax
+    mov esi, 1
+    call _h_frint
+    jmp Lh_float
+
+# bits _h_frint(bits, up) — leaf; floor (up = 0) / ceil (up = 1), like
+# frintm / frintp (no SSE4.1 roundsd): a zero result keeps the sign of x
+_h_frint:
+    mov rax, rdi
+    mov rcx, rdi
+    btr rcx, 63
+    mov rdx, 0x4330000000000000     # |x| >= 2^52, INF, NAN: already integral
+    cmp rcx, rdx
+    jae 9f
+    movq xmm0, rdi
+    cvttsd2si rcx, xmm0             # |x| < 2^52: fits
+    cvtsi2sd xmm1, rcx
+    mov rdx, 0x3ff0000000000000
+    movq xmm2, rdx
+    test esi, esi
+    jnz 2f
+    ucomisd xmm1, xmm0              # floor: trunc > x -> trunc - 1
+    jbe 3f
+    subsd xmm1, xmm2
+    jmp 3f
+2:  ucomisd xmm0, xmm1              # ceil: x > trunc -> trunc + 1
+    jbe 3f
+    addsd xmm1, xmm2
+3:  movq rax, xmm1
+    mov rcx, rax
+    add rcx, rcx
+    jnz 9f
+    mov rax, rdi                    # +-0 with the sign of x
+    shr rax, 63
+    shl rax, 63
+9:  ret
+
+# round(num, precision = 0, mode = PHP_ROUND_HALF_UP): always a float
+HANDLER _bf_round
+    NEED 1
+    NARG 0
+    mov r13, rax
+    mov r14, rdx
+    IARG 1, 0
+    mov rcx, 0x7fffffff             # as a C int
+    cmp rax, rcx
+    cmovg rax, rcx
+    mov rcx, -0x80000000
+    cmp rax, rcx
+    cmovl rax, rcx
+    mov r15, rax
+    IARG 2, 1
+    mov qword ptr [rsp + V24], rax
+    lea rcx, [rax - 1]
+    cmp rcx, 3
+    ja 2f
+    mov rdi, r13
+    mov rsi, r14
+    call _h_as_dbl
+    cmp r13, V_INT                  # an int with precision >= 0 is exact
+    jne 1f
+    test r15, r15
+    jns Lh_float
+1:  mov rdi, rax
+    mov rsi, r15
+    mov rdx, qword ptr [rsp + V24]
+    call _flt_round
+    jmp Lh_float
+2:  LSTR rdi, "round(): Argument #3 ($mode) must be a valid rounding mode (RoundingMode::*)"
+    call _val_set_error
+    jmp Lh_null
+
+# intdiv(int, int)
+HANDLER _bf_intdiv
+    NEED 2
+    ARG 0
+    call _h_long
+    test rdx, rdx
+    jz Lh_err_args
+    mov r13, rax
+    ARG 1
+    call _h_long
+    test rdx, rdx
+    jz Lh_err_args
+    test rax, rax
+    jz 1f
+    cmp rax, -1
+    jne 3f
+    mov rcx, 0x8000000000000000
+    cmp r13, rcx
+    je 2f
+3:  mov rcx, rax
+    mov rax, r13
+    cqo
+    idiv rcx
+    jmp Lh_int
+1:  LSTR rdi, "Division by zero"
+    call _val_set_error
+    jmp Lh_null
+2:  LSTR rdi, "Division of PHP_INT_MIN by -1 is not an integer"
+    call _val_set_error
+    jmp Lh_null
+
+# (int, ok) _h_long(t, a, b) — Z_PARAM_LONG: floats must be finite and in
+# range (then truncated)
+_h_long:
+    sub rsp, 8
+    call _h_num
+    test rax, rax
+    jz 8f
+    cmp rax, V_INT
+    je 7f
+    movq xmm0, rdx                  # -2^63 <= d < 2^63 (false for NAN)
+    mov rax, 0x43e0000000000000
+    movq xmm1, rax
+    ucomisd xmm0, xmm1
+    jp 8f
+    jae 8f
+    mov rax, 0xc3e0000000000000
+    movq xmm1, rax
+    ucomisd xmm0, xmm1
+    jb 8f
+    cvttsd2si rdx, xmm0
+7:  mov rax, rdx
+    mov edx, 1
+    add rsp, 8
+    ret
+8:  xor eax, eax
+    xor edx, edx
+    add rsp, 8
+    ret
+
+# abs(int|float): abs(PHP_INT_MIN) is a float
 HANDLER _bf_abs
     NEED 1
-    IARG 0, 0
-    mov rcx, rax
-    neg rcx
-    cmovns rax, rcx
-    jmp Lh_int
+    NARG 0
+    cmp rax, V_FLOAT
+    je 1f
+    mov rax, rdx
+    neg rax
+    cmovs rax, rdx
+    test rax, rax
+    jns Lh_int
+    mov rax, 0x43e0000000000000     # 2^63
+    jmp Lh_float
+1:  mov rax, rdx
+    btr rax, 63
+    jmp Lh_float
 
 # str_pad(string, length, pad_string = " ", pad_type = STR_PAD_RIGHT)
 HANDLER _bf_str_pad
@@ -2245,12 +3177,12 @@ HANDLER _bf_sprintf
     call _sb_byte
     inc r15
     jmp 1b
-2:  mov qword ptr [rip + _h_spec + SP_LEFT], 0
-    mov qword ptr [rip + _h_spec + SP_PLUS], 0
-    mov qword ptr [rip + _h_spec + SP_PAD], 32
-    mov qword ptr [rip + _h_spec + SP_WIDTH], 0
-    mov qword ptr [rip + _h_spec + SP_PREC], -1
-    mov qword ptr [rip + _h_spec + SP_ARGN], 0
+2:  mov qword ptr fs:[T_h_spec + SP_LEFT], 0
+    mov qword ptr fs:[T_h_spec + SP_PLUS], 0
+    mov qword ptr fs:[T_h_spec + SP_PAD], 32
+    mov qword ptr fs:[T_h_spec + SP_WIDTH], 0
+    mov qword ptr fs:[T_h_spec + SP_PREC], -1
+    mov qword ptr fs:[T_h_spec + SP_ARGN], 0
     mov rdi, r13                    # argnum$
     mov rsi, r15
     mov rdx, r14
@@ -2263,24 +3195,24 @@ HANDLER _bf_sprintf
     jne 3f
     test rax, rax
     jz 98f
-    mov qword ptr [rip + _h_spec + SP_ARGN], rax
+    mov qword ptr fs:[T_h_spec + SP_ARGN], rax
     lea r15, [rdx + 1]
 3:  cmp r15, r14                    # flags
     jae 98f
     movzx eax, byte ptr [r13 + r15]
     cmp eax, 45
     jne 31f
-    mov qword ptr [rip + _h_spec + SP_LEFT], 1
+    mov qword ptr fs:[T_h_spec + SP_LEFT], 1
     jmp 39f
 31: cmp eax, 43
     jne 32f
-    mov qword ptr [rip + _h_spec + SP_PLUS], 1
+    mov qword ptr fs:[T_h_spec + SP_PLUS], 1
     jmp 39f
 32: cmp eax, 48
     je 33f
     cmp eax, 32
     jne 34f
-33: mov qword ptr [rip + _h_spec + SP_PAD], rax
+33: mov qword ptr fs:[T_h_spec + SP_PAD], rax
     jmp 39f
 34: cmp eax, 39
     jne 4f
@@ -2288,14 +3220,14 @@ HANDLER _bf_sprintf
     cmp r15, r14
     jae 98f
     movzx eax, byte ptr [r13 + r15]
-    mov qword ptr [rip + _h_spec + SP_PAD], rax
+    mov qword ptr fs:[T_h_spec + SP_PAD], rax
 39: inc r15
     jmp 3b
 4:  mov rdi, r13                    # width
     mov rsi, r15
     mov rdx, r14
     call _h_digits
-    mov qword ptr [rip + _h_spec + SP_WIDTH], rax
+    mov qword ptr fs:[T_h_spec + SP_WIDTH], rax
     mov r15, rdx
     cmp r15, r14
     jae 98f
@@ -2305,13 +3237,13 @@ HANDLER _bf_sprintf
     lea rsi, [r15 + 1]
     mov rdx, r14
     call _h_digits
-    mov qword ptr [rip + _h_spec + SP_PREC], rax
+    mov qword ptr fs:[T_h_spec + SP_PREC], rax
     mov r15, rdx
 5:  cmp r15, r14
     jae 98f
     movzx eax, byte ptr [r13 + r15] # the conversion
     inc r15
-    mov rcx, qword ptr [rip + _h_spec + SP_ARGN]
+    mov rcx, qword ptr fs:[T_h_spec + SP_ARGN]
     test rcx, rcx
     jnz 51f
     mov rcx, qword ptr [rsp + V24]
@@ -2338,24 +3270,24 @@ HANDLER _bf_sprintf
     cmp eax, 99
     je 67f
     cmp eax, 102
-    je 68f
+    je 70f
     cmp eax, 70
-    je 68f
+    je 70f
     cmp eax, 101
-    je 68f
+    je 70f
     cmp eax, 69
-    je 68f
+    je 70f
     cmp eax, 103
-    je 61f
+    je 70f
     cmp eax, 71
-    je 61f
+    je 70f
     jmp 98f
 60: mov rcx, qword ptr [rsp + V28]  # %s
     mov rdi, qword ptr [rcx]
     mov rsi, qword ptr [rcx + 8]
     mov rdx, qword ptr [rcx + 16]
     call _val_to_str
-    mov rcx, qword ptr [rip + _h_spec + SP_PREC]
+    mov rcx, qword ptr fs:[T_h_spec + SP_PREC]
     test rcx, rcx
     js 601f
     cmp rdx, rcx
@@ -2367,10 +3299,7 @@ HANDLER _bf_sprintf
     xor esi, esi
     call _h_sp_emit
     jmp 1b
-61: mov qword ptr [rsp + V25], 0    # %d
-    jmp 610f
-68: mov qword ptr [rsp + V25], 1    # %f on an integer: n.000000
-610: mov rcx, qword ptr [rsp + V28]
+61: mov rcx, qword ptr [rsp + V28]  # %d
     mov rdi, qword ptr [rcx]
     mov rsi, qword ptr [rcx + 8]
     mov rdx, qword ptr [rcx + 16]
@@ -2382,34 +3311,16 @@ HANDLER _bf_sprintf
     neg rdi
 6101: mov esi, 10
     xor edx, edx
-    LA rcx, _h_numbuf
+    TLA rcx, T_h_numbuf
     call _h_utoa
-    cmp qword ptr [rsp + V25], 0
-    je 615f
-    mov rcx, qword ptr [rip + _h_spec + SP_PREC]
-    test rcx, rcx
-    jns 614f
-    mov ecx, 6
-614: cmp rcx, 40
-    jbe 6141f
-    mov ecx, 40
-6141: test rcx, rcx
-    jz 615f
-    LA rdx, _h_numbuf
-    mov byte ptr [rdx + rax], 46
-    inc rax
-616: mov byte ptr [rdx + rax], 48
-    inc rax
-    dec rcx
-    jnz 616b
-615: mov rcx, rax
-    LA rdx, _h_numbuf
+    mov rcx, rax
+    TLA rdx, T_h_numbuf
     cmp qword ptr [rsp + V27], 0
     jge 611f
     LA rdi, h_minus
     mov esi, 1
     jmp 613f
-611: cmp qword ptr [rip + _h_spec + SP_PLUS], 0
+611: cmp qword ptr fs:[T_h_spec + SP_PLUS], 0
     je 612f
     LA rdi, h_plus
     mov esi, 1
@@ -2440,13 +3351,125 @@ HANDLER _bf_sprintf
     mov rdi, rax
     mov rsi, qword ptr [rsp + V25]
     mov rdx, qword ptr [rsp + V27]
-    LA rcx, _h_numbuf
+    TLA rcx, T_h_numbuf
     call _h_utoa
     mov rcx, rax
-    LA rdx, _h_numbuf
+    TLA rdx, T_h_numbuf
     xor edi, edi
     xor esi, esi
     call _h_sp_emit
+    jmp 1b
+# %e %E %f %F %g %G: php_sprintf_appenddouble
+#   V27 the conversion, V25 the bits, V26 precision, VTMP buffer
+70: mov qword ptr [rsp + V27], rax
+    mov rcx, qword ptr [rsp + V28]
+    mov rdi, qword ptr [rcx]
+    mov rsi, qword ptr [rcx + 8]
+    mov rdx, qword ptr [rcx + 16]
+    call _val_to_float
+    mov qword ptr [rsp + V25], rax
+    mov rcx, qword ptr fs:[T_h_spec + SP_PREC] # 6 by default, at most 53
+    test rcx, rcx
+    jns 71f
+    mov ecx, 6
+71: cmp rcx, 53
+    jle 711f
+    mov ecx, 53
+711: mov qword ptr [rsp + V26], rcx
+    mov rcx, rax
+    shr rcx, 52
+    and ecx, 0x7ff
+    cmp ecx, 0x7ff
+    je 78f
+    mov edi, 400
+    call _h_alloc
+    test rax, rax
+    jz Lh_null
+    mov qword ptr [rsp + VTMP], rax
+    mov rcx, qword ptr [rsp + V27]
+    or ecx, 0x20
+    cmp ecx, 103
+    je 72f
+    mov rdi, qword ptr [rsp + V25]  # e E f F
+    mov rsi, qword ptr [rsp + V27]
+    cmp rsi, 102
+    jne 712f
+    mov esi, 70
+712: mov rdx, qword ptr [rsp + V26]
+    mov rcx, qword ptr [rsp + VTMP]
+    call _flt_conv_fp
+    mov rcx, rax
+    mov r8, rdx
+    mov rdx, qword ptr [rsp + VTMP]
+    test r8, r8
+    jz 74f
+    jmp 73f
+72: mov rsi, qword ptr [rsp + V26]  # g G: zend_gcvt, precision 0 means 1
+    test rsi, rsi
+    jnz 721f
+    mov esi, 1
+721: mov edx, 101
+    cmp qword ptr [rsp + V27], 71
+    jne 722f
+    mov edx, 69
+722: mov rdi, qword ptr [rsp + V25]
+    mov rcx, qword ptr [rsp + VTMP]
+    call _flt_gcvt
+    mov rcx, rax
+    mov rdx, qword ptr [rsp + VTMP]
+    cmp byte ptr [rdx], 45
+    jne 74f
+    inc rdx
+    dec rcx
+73: LA rdi, h_minus
+    mov esi, 1
+    jmp 76f
+74: cmp qword ptr fs:[T_h_spec + SP_PLUS], 0
+    je 75f
+    LA rdi, h_plus
+    mov esi, 1
+    jmp 76f
+75: xor edi, edi
+    xor esi, esi
+76: call _h_sp_emit
+    jmp 1b
+# NaN / INF / -INF: never padded to the width; with '0' padding and a sign
+# the sign replaces the first character
+78: mov rax, qword ptr [rsp + V25]
+    mov rcx, 0x000fffffffffffff
+    test rax, rcx
+    jz 781f
+    LSTR rdi, "NaN"
+    mov esi, 3
+    xor edx, edx                    # not negative
+    jmp 782f
+781: LSTR rdi, "-INF"
+    mov esi, 4
+    mov edx, 1
+    test rax, rax
+    js 782f
+    inc rdi
+    mov esi, 3
+    xor edx, edx
+782: mov rcx, qword ptr fs:[T_h_spec + SP_PLUS]
+    or rcx, rdx
+    jz 783f
+    cmp qword ptr fs:[T_h_spec + SP_LEFT], 0
+    jne 783f
+    cmp qword ptr fs:[T_h_spec + SP_PAD], 48
+    jne 783f
+    mov qword ptr [rsp + V25], rdi
+    mov qword ptr [rsp + V26], rsi
+    mov edi, 45
+    test rdx, rdx
+    jnz 784f
+    mov edi, 43
+784: call _sb_byte
+    mov rdi, qword ptr [rsp + V25]
+    inc rdi
+    mov rsi, qword ptr [rsp + V26]
+    dec rsi
+783: call _sb_put
     jmp 1b
 67: mov rcx, qword ptr [rsp + V28]  # %c
     mov rdi, qword ptr [rcx]

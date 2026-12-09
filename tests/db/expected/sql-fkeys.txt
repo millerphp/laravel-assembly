@@ -1,0 +1,50 @@
+{"changes":0,"last_insert_id":"0"}
+{"changes":0,"last_insert_id":"0"}
+{"changes":0,"last_insert_id":"0"}
+{"changes":0,"last_insert_id":"0"}
+{"changes":1,"last_insert_id":"1"}
+{"changes":1,"last_insert_id":"1"}
+{"changes":1,"last_insert_id":"1"}
+{"changes":3,"last_insert_id":"3"}
+{"error":"SQLSTATE[23000]: Integrity constraint violation: 19 FOREIGN KEY constraint failed"}
+{"error":"SQLSTATE[23000]: Integrity constraint violation: 19 FOREIGN KEY constraint failed"}
+{"changes":1,"last_insert_id":"1"}
+{"error":"SQLSTATE[23000]: Integrity constraint violation: 19 FOREIGN KEY constraint failed"}
+{"changes":1,"last_insert_id":"1"}
+{"changes":1,"last_insert_id":"1"}
+{"changes":1,"last_insert_id":"1"}
+[]
+[{"changes()":1,"total_changes()":11}]
+{"error":"SQLSTATE[23000]: Integrity constraint violation: 19 FOREIGN KEY constraint failed"}
+{"changes":0,"last_insert_id":"1"}
+{"changes":1,"last_insert_id":"1"}
+{"error":"SQLSTATE[23000]: Integrity constraint violation: 19 FOREIGN KEY constraint failed"}
+{"changes":1,"last_insert_id":"77"}
+{"changes":1,"last_insert_id":"77"}
+[{"id":1,"pid":77}]
+{"changes":1,"last_insert_id":"1"}
+{"error":"SQLSTATE[23000]: Integrity constraint violation: 19 FOREIGN KEY constraint failed"}
+{"changes":0,"last_insert_id":"1"}
+{"changes":1,"last_insert_id":"1"}
+{"changes":1,"last_insert_id":"1"}
+{"changes":1,"last_insert_id":"1"}
+{"changes":1,"last_insert_id":"5"}
+{"changes":1,"last_insert_id":"5"}
+{"error":"SQLSTATE[23000]: Integrity constraint violation: 19 FOREIGN KEY constraint failed"}
+{"changes":1,"last_insert_id":"5"}
+{"changes":0,"last_insert_id":"5"}
+{"error":"SQLSTATE[23000]: Integrity constraint violation: 19 FOREIGN KEY constraint failed"}
+[{"name":"p"},{"name":"sqlite_autoindex_p_1"},{"name":"c"},{"name":"d"},{"name":"r"}]
+--- state
+PRAGMA foreign_keys=OFF;
+BEGIN TRANSACTION;
+CREATE TABLE p(id INTEGER PRIMARY KEY, code TEXT UNIQUE);
+INSERT INTO p VALUES(5,NULL);
+INSERT INTO p VALUES(20,'b');
+CREATE TABLE c(id INTEGER PRIMARY KEY, pid INT REFERENCES p(id) ON DELETE CASCADE ON UPDATE CASCADE, pcode TEXT REFERENCES p(code) ON DELETE SET NULL);
+CREATE TABLE d(id INTEGER PRIMARY KEY, pid REFERENCES p DEFERRABLE INITIALLY DEFERRED);
+INSERT INTO d VALUES(1,5);
+CREATE TABLE r(id INTEGER PRIMARY KEY, pid REFERENCES p ON DELETE RESTRICT);
+COMMIT;
+0
+ok

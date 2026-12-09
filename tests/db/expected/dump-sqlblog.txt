@@ -1,0 +1,174 @@
+{"table":"sqlite_schema","rowid":1,"values":["table","users","users",3,"CREATE TABLE \"users\" (\n  \"id\" integer primary key autoincrement not null,\n  \"name\" varchar not null,\n  \"email\" varchar not null,\n  \"age\" integer,\n  \"score\" real,\n  \"role\" varchar not null default 'member',\n  \"active\" tinyint(1) not null default '1',\n  \"created_at\" datetime,\n  \"updated_at\" datetime\n)"]}
+{"table":"sqlite_schema","rowid":2,"values":["table","sqlite_sequence","sqlite_sequence",4,"CREATE TABLE sqlite_sequence(name,seq)"]}
+{"table":"sqlite_schema","rowid":3,"values":["index","users_email_unique","users",5,"CREATE UNIQUE INDEX \"users_email_unique\" on \"users\" (\"email\")"]}
+{"table":"sqlite_schema","rowid":4,"values":["index","users_role_age_index","users",6,"CREATE INDEX \"users_role_age_index\" on \"users\" (\"role\", \"age\")"]}
+{"table":"sqlite_schema","rowid":5,"values":["table","posts","posts",7,"CREATE TABLE \"posts\" (\n  \"id\" integer primary key autoincrement not null,\n  \"user_id\" integer not null,\n  \"title\" varchar not null,\n  \"slug\" varchar not null,\n  \"body\" text,\n  \"views\" integer not null default '0',\n  \"rating\" numeric,\n  \"published_at\" datetime,\n  \"created_at\" datetime,\n  \"updated_at\" datetime,\n  foreign key(\"user_id\") references \"users\"(\"id\") on delete cascade\n)"]}
+{"table":"sqlite_schema","rowid":6,"values":["index","posts_user_id_index","posts",8,"CREATE INDEX \"posts_user_id_index\" on \"posts\" (\"user_id\")"]}
+{"table":"sqlite_schema","rowid":7,"values":["index","posts_slug_unique","posts",9,"CREATE UNIQUE INDEX \"posts_slug_unique\" on \"posts\" (\"slug\")"]}
+{"table":"sqlite_schema","rowid":8,"values":["index","posts_published_at_index","posts",10,"CREATE INDEX \"posts_published_at_index\" on \"posts\" (\"published_at\")"]}
+{"table":"sqlite_schema","rowid":9,"values":["table","comments","comments",11,"CREATE TABLE \"comments\" (\n  \"id\" integer primary key autoincrement not null,\n  \"post_id\" integer not null,\n  \"user_id\" integer,\n  \"body\" text not null,\n  \"likes\" integer default 0,\n  \"created_at\" datetime,\n  foreign key(\"post_id\") references \"posts\"(\"id\") on delete cascade,\n  foreign key(\"user_id\") references \"users\"(\"id\") on delete set null\n)"]}
+{"table":"sqlite_schema","rowid":10,"values":["index","comments_post_id_index","comments",12,"CREATE INDEX \"comments_post_id_index\" on \"comments\" (\"post_id\")"]}
+{"table":"sqlite_schema","rowid":11,"values":["table","tags","tags",13,"CREATE TABLE \"tags\" (\n  \"id\" integer primary key autoincrement not null,\n  \"name\" varchar not null collate nocase,\n  unique (\"name\")\n)"]}
+{"table":"sqlite_schema","rowid":12,"values":["index","sqlite_autoindex_tags_1","tags",14,null]}
+{"table":"sqlite_schema","rowid":13,"values":["table","post_tag","post_tag",15,"CREATE TABLE \"post_tag\" (\n  \"post_id\" integer not null,\n  \"tag_id\" integer not null,\n  primary key (\"post_id\", \"tag_id\")\n)"]}
+{"table":"sqlite_schema","rowid":14,"values":["index","sqlite_autoindex_post_tag_1","post_tag",16,null]}
+{"table":"sqlite_schema","rowid":15,"values":["view","published_posts","published_posts",0,"CREATE VIEW \"published_posts\" AS\n  SELECT id, user_id, title, views FROM posts WHERE published_at IS NOT NULL"]}
+{"table":"sqlite_schema","rowid":16,"values":["view","user_stats","user_stats",0,"CREATE VIEW \"user_stats\" (uid, posts, total_views) AS\n  SELECT u.id, count(p.id), coalesce(sum(p.views), 0)\n  FROM users u LEFT JOIN posts p ON p.user_id = u.id GROUP BY u.id"]}
+{"table":"users","rowid":1,"values":[null,"Ada Lovelace","ada@example.com",36,91.5,"admin",1,"2024-01-01 09:00:00","2024-01-01 09:00:00"]}
+{"table":"users","rowid":2,"values":[null,"Alan Turing","alan@example.com",41,88.25,"member",1,"2024-02-01 10:00:00","2024-02-01 10:00:00"]}
+{"table":"users","rowid":3,"values":[null,"Grace Hopper","grace@example.com",85,95,"admin",1,"2024-03-01 11:00:00","2024-03-05 12:00:00"]}
+{"table":"users","rowid":4,"values":[null,"Edsger Dijkstra","edsger@example.com",72,79.75,"member",0,"2024-03-10 08:30:00",null]}
+{"table":"users","rowid":5,"values":[null,"Barbara Liskov","barbara@example.com",null,null,"member",1,"2024-04-02 14:00:00","2024-04-02 14:00:00"]}
+{"table":"users","rowid":6,"values":[null,"Donald Knuth","don@example.com",86,99.9,"editor",1,"2024-04-15 16:45:00","2024-05-01 10:00:00"]}
+{"table":"users","rowid":7,"values":[null,"Linus Torvalds","linus@example.com",54,70,"member",0,"2024-05-20 07:15:00",null]}
+{"table":"users","rowid":8,"values":[null,"Margaret Hamilton","margaret@example.com",88,97.5,"editor",1,"2024-06-01 12:00:00","2024-06-01 12:00:00"]}
+{"table":"users","rowid":9,"values":[null,"ken","ken@example.com",81,85,"member",1,"2024-06-11 09:00:00",null]}
+{"table":"users","rowid":10,"values":[null,"Zed","zed@example.com",30,null,"guest",1,null,null]}
+{"table":"sqlite_sequence","rowid":1,"values":["users",10]}
+{"table":"sqlite_sequence","rowid":2,"values":["posts",12]}
+{"table":"sqlite_sequence","rowid":3,"values":["comments",14]}
+{"table":"sqlite_sequence","rowid":4,"values":["tags",6]}
+{"index":"users_email_unique","key":["ada@example.com",1]}
+{"index":"users_email_unique","key":["alan@example.com",2]}
+{"index":"users_email_unique","key":["barbara@example.com",5]}
+{"index":"users_email_unique","key":["don@example.com",6]}
+{"index":"users_email_unique","key":["edsger@example.com",4]}
+{"index":"users_email_unique","key":["grace@example.com",3]}
+{"index":"users_email_unique","key":["ken@example.com",9]}
+{"index":"users_email_unique","key":["linus@example.com",7]}
+{"index":"users_email_unique","key":["margaret@example.com",8]}
+{"index":"users_email_unique","key":["zed@example.com",10]}
+{"index":"users_role_age_index","key":["admin",36,1]}
+{"index":"users_role_age_index","key":["admin",85,3]}
+{"index":"users_role_age_index","key":["editor",86,6]}
+{"index":"users_role_age_index","key":["editor",88,8]}
+{"index":"users_role_age_index","key":["guest",30,10]}
+{"index":"users_role_age_index","key":["member",null,5]}
+{"index":"users_role_age_index","key":["member",41,2]}
+{"index":"users_role_age_index","key":["member",54,7]}
+{"index":"users_role_age_index","key":["member",72,4]}
+{"index":"users_role_age_index","key":["member",81,9]}
+{"table":"posts","rowid":1,"values":[null,1,"Hello World","hello-world","The first post.",120,4.5,"2024-01-02 08:00:00","2024-01-02 08:00:00","2024-01-02 08:00:00"]}
+{"table":"posts","rowid":2,"values":[null,1,"Notes on the Engine","notes-on-the-engine","Bernoulli numbers.",42,5,"2024-01-10 08:00:00","2024-01-10 08:00:00","2024-01-11 08:00:00"]}
+{"table":"posts","rowid":3,"values":[null,2,"Computable Numbers","computable-numbers","On computable numbers.",7,3.5,null,"2024-02-02 08:00:00","2024-02-02 08:00:00"]}
+{"table":"posts","rowid":4,"values":[null,3,"Debugging","debugging","A moth in relay 70.",300,4,"2024-03-02 08:00:00","2024-03-02 08:00:00","2024-03-02 08:00:00"]}
+{"table":"posts","rowid":5,"values":[null,3,"COBOL","cobol",null,55,null,"2024-03-20 09:00:00","2024-03-20 09:00:00",null]}
+{"table":"posts","rowid":6,"values":[null,4,"Goto Considered Harmful","goto","Letters to the editor.",300,4.8,"2024-03-11 10:00:00","2024-03-11 10:00:00",null]}
+{"table":"posts","rowid":7,"values":[null,4,"Shortest Paths","shortest-paths","A note on two problems.",150,"n\/a",null,"2024-03-12 10:00:00",null]}
+{"table":"posts","rowid":8,"values":[null,6,"TAOCP","taocp","Volume 1.",999,5,"2024-04-16 11:00:00","2024-04-16 11:00:00","2024-04-17 11:00:00"]}
+{"table":"posts","rowid":9,"values":[null,6,"Literate Programming","literate","WEB.",0,3,"2024-04-20 11:00:00","2024-04-20 11:00:00",null]}
+{"table":"posts","rowid":10,"values":[null,7,"Linux","linux","Just a hobby.",1000,4.9,"2024-05-21 07:00:00","2024-05-21 07:00:00",null]}
+{"table":"posts","rowid":11,"values":[null,8,"Apollo","apollo","Priority displays.",420,5,"2024-06-02 12:00:00","2024-06-02 12:00:00",null]}
+{"table":"posts","rowid":12,"values":[null,1,"Analytical Engine","analytical-engine","Punched cards.",42,4.2,"2024-06-05 09:00:00","2024-06-05 09:00:00",null]}
+{"index":"posts_user_id_index","key":[1,1]}
+{"index":"posts_user_id_index","key":[1,2]}
+{"index":"posts_user_id_index","key":[1,12]}
+{"index":"posts_user_id_index","key":[2,3]}
+{"index":"posts_user_id_index","key":[3,4]}
+{"index":"posts_user_id_index","key":[3,5]}
+{"index":"posts_user_id_index","key":[4,6]}
+{"index":"posts_user_id_index","key":[4,7]}
+{"index":"posts_user_id_index","key":[6,8]}
+{"index":"posts_user_id_index","key":[6,9]}
+{"index":"posts_user_id_index","key":[7,10]}
+{"index":"posts_user_id_index","key":[8,11]}
+{"index":"posts_slug_unique","key":["analytical-engine",12]}
+{"index":"posts_slug_unique","key":["apollo",11]}
+{"index":"posts_slug_unique","key":["cobol",5]}
+{"index":"posts_slug_unique","key":["computable-numbers",3]}
+{"index":"posts_slug_unique","key":["debugging",4]}
+{"index":"posts_slug_unique","key":["goto",6]}
+{"index":"posts_slug_unique","key":["hello-world",1]}
+{"index":"posts_slug_unique","key":["linux",10]}
+{"index":"posts_slug_unique","key":["literate",9]}
+{"index":"posts_slug_unique","key":["notes-on-the-engine",2]}
+{"index":"posts_slug_unique","key":["shortest-paths",7]}
+{"index":"posts_slug_unique","key":["taocp",8]}
+{"index":"posts_published_at_index","key":[null,3]}
+{"index":"posts_published_at_index","key":[null,7]}
+{"index":"posts_published_at_index","key":["2024-01-02 08:00:00",1]}
+{"index":"posts_published_at_index","key":["2024-01-10 08:00:00",2]}
+{"index":"posts_published_at_index","key":["2024-03-02 08:00:00",4]}
+{"index":"posts_published_at_index","key":["2024-03-11 10:00:00",6]}
+{"index":"posts_published_at_index","key":["2024-03-20 09:00:00",5]}
+{"index":"posts_published_at_index","key":["2024-04-16 11:00:00",8]}
+{"index":"posts_published_at_index","key":["2024-04-20 11:00:00",9]}
+{"index":"posts_published_at_index","key":["2024-05-21 07:00:00",10]}
+{"index":"posts_published_at_index","key":["2024-06-02 12:00:00",11]}
+{"index":"posts_published_at_index","key":["2024-06-05 09:00:00",12]}
+{"table":"comments","rowid":1,"values":[null,1,2,"Nice!",3,"2024-01-03 10:00:00"]}
+{"table":"comments","rowid":2,"values":[null,1,3,"Welcome.",5,"2024-01-03 11:00:00"]}
+{"table":"comments","rowid":3,"values":[null,1,null,"anonymous",0,"2024-01-04 09:00:00"]}
+{"table":"comments","rowid":4,"values":[null,2,6,"Fascinating.",10,"2024-01-11 09:00:00"]}
+{"table":"comments","rowid":5,"values":[null,4,1,"Ha.",2,"2024-03-03 08:00:00"]}
+{"table":"comments","rowid":6,"values":[null,4,2,"Moths!",7,"2024-03-03 09:00:00"]}
+{"table":"comments","rowid":7,"values":[null,4,8,"Classic.",null,"2024-03-04 09:00:00"]}
+{"table":"comments","rowid":8,"values":[null,6,5,"Disagree.",1,"2024-03-12 08:00:00"]}
+{"table":"comments","rowid":9,"values":[null,6,2,"Agree.",4,"2024-03-12 09:00:00"]}
+{"table":"comments","rowid":10,"values":[null,8,3,"Required reading.",12,"2024-04-17 08:00:00"]}
+{"table":"comments","rowid":11,"values":[null,8,8,"Indeed.",6,"2024-04-17 09:00:00"]}
+{"table":"comments","rowid":12,"values":[null,10,6,"Nice kernel.",8,"2024-05-22 07:00:00"]}
+{"table":"comments","rowid":13,"values":[null,11,1,"Wow.",9,"2024-06-03 12:00:00"]}
+{"table":"comments","rowid":14,"values":[null,11,null,"first",0,"2024-06-03 13:00:00"]}
+{"index":"comments_post_id_index","key":[1,1]}
+{"index":"comments_post_id_index","key":[1,2]}
+{"index":"comments_post_id_index","key":[1,3]}
+{"index":"comments_post_id_index","key":[2,4]}
+{"index":"comments_post_id_index","key":[4,5]}
+{"index":"comments_post_id_index","key":[4,6]}
+{"index":"comments_post_id_index","key":[4,7]}
+{"index":"comments_post_id_index","key":[6,8]}
+{"index":"comments_post_id_index","key":[6,9]}
+{"index":"comments_post_id_index","key":[8,10]}
+{"index":"comments_post_id_index","key":[8,11]}
+{"index":"comments_post_id_index","key":[10,12]}
+{"index":"comments_post_id_index","key":[11,13]}
+{"index":"comments_post_id_index","key":[11,14]}
+{"table":"tags","rowid":1,"values":[null,"math"]}
+{"table":"tags","rowid":2,"values":[null,"history"]}
+{"table":"tags","rowid":3,"values":[null,"Software"]}
+{"table":"tags","rowid":4,"values":[null,"hardware"]}
+{"table":"tags","rowid":5,"values":[null,"essay"]}
+{"table":"tags","rowid":6,"values":[null,"unused"]}
+{"index":"sqlite_autoindex_tags_1","key":["essay",5]}
+{"index":"sqlite_autoindex_tags_1","key":["hardware",4]}
+{"index":"sqlite_autoindex_tags_1","key":["history",2]}
+{"index":"sqlite_autoindex_tags_1","key":["math",1]}
+{"index":"sqlite_autoindex_tags_1","key":["Software",3]}
+{"index":"sqlite_autoindex_tags_1","key":["unused",6]}
+{"table":"post_tag","rowid":1,"values":[1,3]}
+{"table":"post_tag","rowid":2,"values":[2,1]}
+{"table":"post_tag","rowid":3,"values":[2,2]}
+{"table":"post_tag","rowid":4,"values":[3,1]}
+{"table":"post_tag","rowid":5,"values":[4,4]}
+{"table":"post_tag","rowid":6,"values":[4,2]}
+{"table":"post_tag","rowid":7,"values":[5,3]}
+{"table":"post_tag","rowid":8,"values":[6,5]}
+{"table":"post_tag","rowid":9,"values":[6,3]}
+{"table":"post_tag","rowid":10,"values":[7,1]}
+{"table":"post_tag","rowid":11,"values":[8,1]}
+{"table":"post_tag","rowid":12,"values":[8,3]}
+{"table":"post_tag","rowid":13,"values":[9,3]}
+{"table":"post_tag","rowid":14,"values":[9,5]}
+{"table":"post_tag","rowid":15,"values":[10,3]}
+{"table":"post_tag","rowid":16,"values":[11,4]}
+{"table":"post_tag","rowid":17,"values":[11,2]}
+{"table":"post_tag","rowid":18,"values":[12,2]}
+{"index":"sqlite_autoindex_post_tag_1","key":[1,3,1]}
+{"index":"sqlite_autoindex_post_tag_1","key":[2,1,2]}
+{"index":"sqlite_autoindex_post_tag_1","key":[2,2,3]}
+{"index":"sqlite_autoindex_post_tag_1","key":[3,1,4]}
+{"index":"sqlite_autoindex_post_tag_1","key":[4,2,6]}
+{"index":"sqlite_autoindex_post_tag_1","key":[4,4,5]}
+{"index":"sqlite_autoindex_post_tag_1","key":[5,3,7]}
+{"index":"sqlite_autoindex_post_tag_1","key":[6,3,9]}
+{"index":"sqlite_autoindex_post_tag_1","key":[6,5,8]}
+{"index":"sqlite_autoindex_post_tag_1","key":[7,1,10]}
+{"index":"sqlite_autoindex_post_tag_1","key":[8,1,11]}
+{"index":"sqlite_autoindex_post_tag_1","key":[8,3,12]}
+{"index":"sqlite_autoindex_post_tag_1","key":[9,3,13]}
+{"index":"sqlite_autoindex_post_tag_1","key":[9,5,14]}
+{"index":"sqlite_autoindex_post_tag_1","key":[10,3,15]}
+{"index":"sqlite_autoindex_post_tag_1","key":[11,2,17]}
+{"index":"sqlite_autoindex_post_tag_1","key":[11,4,16]}
+{"index":"sqlite_autoindex_post_tag_1","key":[12,2,18]}

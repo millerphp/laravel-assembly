@@ -5,12 +5,13 @@
 #    laravel serve        start the HTTP server (port from APP_PORT)
 #    laravel route:list   print the route table
 #    laravel view:render <view>   render one view to stdout (tests)
+#    laravel tinker | db:sql | migrate* | db:seed   see Console.x86_64.s
 #
-#  _start in framework/Platform/Linux.x86_64.s calls _main(argc, argv).
+#  _start in framework/Platform/Linux.x86_64.s (after it set up the main
+#  thread's context, see thread.inc) calls _kernel_main(argc, argv).
 # ============================================================================
 .include "laravel.inc"
-
-BSS _log_buf, 2048, 4
+.include "mem.inc"
 
 SECTION_DATA
 .p2align 3
@@ -20,19 +21,19 @@ _boot_time:       .quad 0
 _listen_port:     .quad 8000
 _one:             .long 1
                   .long 0
-_recv_timeout:    .quad 5, 0                    # struct timeval { 5s, 0us }
 
 # ---------------------------------------------------------------------------
-# int _main(argc, argv)
+# int _kernel_main(argc, argv)
 #   rbx argc, later the bind address     r12 argv, later the client fd
 #   r13 argv[1]                          r14 port      r15 listening socket
 #   [rsp .. rsp+16) struct sockaddr_in
 # ---------------------------------------------------------------------------
-FN _main
+FN _kernel_main
     ENTER 16
     mov rbx, rdi
     mov r12, rsi
     call _env_load
+    call _mem_boot                          # MEMORY_LIMIT & co. (Support/Chunks)
     call _AppServiceProvider_boot           # App\Providers\AppServiceProvider::boot()
     xor edi, edi
     call _time
@@ -63,12 +64,18 @@ FN _main
     call _str_cmp_eq
     test rax, rax
     jnz Lserve
-2:  LSTR rdi, "\n  Laravel/Assembly Framework (x86_64)\n\n  Usage: laravel [serve|route:list|view:render <view>]\n\n"
+    mov rdi, rbx                            # tinker, db:sql, migrate*, db:seed
+    mov rsi, r12
+    call _console_command                   # (framework/Foundation/Console.x86_64.s)
+    test rax, rax
+    jns Lexit
+2:  LSTR rdi, "\n  Laravel/Assembly Framework (x86_64)\n\n  Usage: laravel [serve|route:list|view:render <view>]\n         laravel tinker --execute=<expr> | db:sql <file|->\n         laravel migrate[:fresh|:rollback|:status] | db:seed\n\n"
     call _print_cstr
     mov eax, 1
     jmp Lexit
 
 Lserve:
+    call _threads_config                    # MIN/TARGET/MAX_THREADS (Foundation/Threads)
     # port
     LSTR rdi, "APP_PORT"
     call _env
@@ -158,26 +165,10 @@ Lserve:
     LSTR rdi, ", no PHP was harmed.\n  Press Ctrl+C to stop the server\033[0m\n\n"
     call _print_cstr
 
-Laccept:
+    call _threads_banner
     mov rdi, r15
-    xor esi, esi
-    xor edx, edx
-    call _accept
-    movsxd r12, eax
-    test r12, r12
-    js Laccept
-    mov rdi, r12
-    mov esi, SOL_SOCKET
-    mov edx, SO_RCVTIMEO
-    LA rcx, _recv_timeout
-    mov r8d, 16
-    call _setsockopt
-    # (no SO_NOSIGPIPE on Linux: _main ignores SIGPIPE instead)
-    mov rdi, r12
-    call _http_handle
-    mov rdi, r12
-    call _close
-    jmp Laccept
+    call _threads_serve                     # the pool (Foundation/Threads) until SIGINT/SIGTERM
+    jmp Lexit
 
 Lfail:
     LSTR rdi, "\n  \033[37;41m ERROR \033[0m Failed to listen on port "
@@ -188,14 +179,21 @@ Lfail:
     call _print_cstr
     mov eax, 1
 Lexit:
+    mov rbx, rax
+    call _mem_debug_line                    # MEMORY_DEBUG: the memory counters
+    mov rax, rbx
     LEAVE
 
 # ---------------------------------------------------------------------------
 #  Illuminate\Foundation\Http\Kernel::handle()
-#    rbx client fd, r12 start time (ns)
+#  A fatal memory error (PHP's "Allowed memory size of N bytes exhausted")
+#  unwinds to the _mem_catch here: it is logged on stderr and the request
+#  gets the 500 page, as Laravel's HandleExceptions::handleShutdown renders
+#  a FatalError (APP_DEBUG off).
+#    rbx client fd, r12 start time (ns), [rsp] the MEMJMP buffer
 # ---------------------------------------------------------------------------
 FN _http_handle
-    ENTER
+    ENTER MEMJMP_SIZE
     mov rbx, rdi
     mov edi, 8                              # clock id (ignored on Linux)
     call _clock_gettime_nsec_np
@@ -204,15 +202,19 @@ FN _http_handle
     call _response_reset
     call _view_reset
     call _session_reset
-    mov qword ptr [rip + _route_param_count], 0
-    mov qword ptr [rip + _current_route], 0
-    mov qword ptr [rip + _req_method_len], 0
-    mov qword ptr [rip + _req_path_len], 0
-    mov qword ptr [rip + _req_is_head], 0
+    mov qword ptr fs:[T_route_param_count], 0
+    mov qword ptr fs:[T_current_route], 0
+    mov qword ptr fs:[T_req_method_len], 0
+    mov qword ptr fs:[T_req_path_len], 0
+    mov qword ptr fs:[T_req_is_head], 0
+    mov rdi, rsp
+    call _mem_catch
+    test rax, rax
+    jnz 7f
     mov rdi, rbx
     call _request_read
     test rax, rax
-    jle 9f
+    jle 8f
     call _request_parse
     test rax, rax
     jnz 1f
@@ -222,12 +224,34 @@ FN _http_handle
 1:  call _view_share_defaults
     call _kernel_dispatch
     call _session_finish                    # Set-Cookie, when the browser needs the id
-2:  mov rdi, rbx
+2:  call _mem_uncatch
+    mov rdi, rbx
     call _response_send
-    inc qword ptr [rip + _requests_served]
+    lock inc qword ptr [rip + _requests_served]   # shared by every worker
     mov rdi, r12
     call _log_request
+    call _mem_debug_line
 9:  LEAVE
+8:  call _mem_uncatch
+    jmp 9b
+    # out of memory: log it, then the 500 page on a fresh arena
+7:  call _mem_fatal_log
+    call _arena_reset
+    call _response_reset
+    call _view_reset
+    mov rdi, rsp
+    call _mem_catch
+    test rax, rax
+    jnz 6f
+    mov edi, 500
+    call _abort
+    jmp 2b
+6:  call _response_clear                    # the error page itself ran out
+    mov edi, 500
+    call _response_status
+    LSTR rdi, "500 | Internal Server Error"
+    call _echo_cstr
+    jmp 2b
 
 # Variables every view sees, like View::share() in a service provider.
 FN _view_share_defaults
@@ -261,22 +285,41 @@ FN _view_share_defaults
 # The session has the oracle's fixed CSRF token and the state in
 # $BLADE_STATE (_session_fake).
 FN _view_render_command
-    ENTER
+    ENTER MEMJMP_SIZE
     mov rbx, rdi                            # view name (cstr)
     call _arena_reset
     call _response_reset
     call _view_reset
     call _session_reset
     call _session_fake
+    mov rdi, rsp
+    call _mem_catch
+    test rax, rax
+    jnz 7f
     call _view_share_defaults
     mov rdi, rbx
     call _view
-    LA rdi, _res_body
-    LDG rsi, _res_len
+    call _mem_uncatch
+    TLDG rdi, T_res_buf
+    TLDG rsi, T_res_len
     call _print
     xor eax, eax
-    cmp qword ptr [rip + _res_status], 500
+    cmp qword ptr fs:[T_res_status], 500
     setae al
+    LEAVE
+    # a fatal memory error: PHP's message as the CLI displays it
+    # (display_errors=STDOUT); what the view rendered so far was in an
+    # output buffer, which PHP discards after running out of memory
+    # (php_request_shutdown), so it is dropped here too; exit status 255
+7:  LSTR rdi, "\nFatal error: "
+    call _print_cstr
+    call _mem_fatal_message
+    mov rdi, rax
+    mov rsi, rdx
+    call _print
+    LSTR rdi, "\n"
+    call _print_cstr
+    mov eax, 255
     LEAVE
 
 # Send the request through the global middleware, then the router; a
@@ -307,7 +350,7 @@ FN _kernel_dispatch
 3:  mov r12, rdx                            # method mismatch?
     LSTR rdi, "GET"
     call _request_method_is
-    or rax, qword ptr [rip + _req_is_head]
+    or rax, qword ptr fs:[T_req_is_head]
     jz 4f
     call _serve_static
     test rax, rax
@@ -323,8 +366,8 @@ FN _kernel_dispatch
 #   rbx path, r12 path len, r13 path buffer / mime cursor, r14 mime type
 FN _serve_static
     ENTER
-    LDG rbx, _req_path
-    LDG r12, _req_path_len
+    TLDG rbx, T_req_path
+    TLDG r12, T_req_path_len
     cmp r12, 2
     jb 8f
     mov rdi, rbx
@@ -391,7 +434,7 @@ FN _log_request
     mov rdi, rsp
     lea rsi, [rsp + 16]
     call _localtime_r
-    LA rbx, _log_buf
+    TLA rbx, T_log_buf
     mov rdi, rbx
     LSTR rsi, "  \033[90m"
     call _buf_cstr
@@ -423,8 +466,8 @@ FN _log_request
     mov rdi, rax
     LSTR rsi, "\033[0m "
     call _buf_cstr
-    LDG rsi, _req_method
-    LDG rdx, _req_method_len
+    TLDG rsi, T_req_method
+    TLDG rdx, T_req_method_len
     cmp rdx, 10
     ja 1f
     mov r14, rdx
@@ -434,8 +477,8 @@ FN _log_request
 1:  xor r14d, r14d
 2:  mov byte ptr [rax], 32
     lea rdi, [rax + 1]
-    LDG rsi, _req_path
-    LDG rdx, _req_path_len
+    TLDG rsi, T_req_path
+    TLDG rdx, T_req_path_len
     mov ecx, 120
     cmp rdx, rcx
     cmovae rdx, rcx
@@ -452,7 +495,7 @@ FN _log_request
     inc rax
     dec rcx
     jmp 3b
-4:  LDG r15, _res_status
+4:  TLDG r15, T_res_status
     LSTR rsi, "\033[0m \033[32m"
     cmp r15, 300
     jb 5f
@@ -494,10 +537,15 @@ FN _log_request
     mov rdi, rax
     LSTR rsi, "ms\033[0m\n"
     call _buf_cstr
-    mov rsi, rax
-    sub rsi, rbx
+    sub rax, rbx
+    mov r12, rax
+    LA rdi, _log_mutex                      # one line at a time across threads
+    call _mutex_lock
     mov rdi, rbx
+    mov rsi, r12
     call _print
+    LA rdi, _log_mutex
+    call _mutex_unlock
     LEAVE
 
 SECTION_CSTRING

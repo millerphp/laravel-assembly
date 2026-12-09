@@ -3,34 +3,29 @@
 // ============================================================================
 .include "laravel.inc"
 
-.equ REQ_CAP, 65536
-BSS _req_buf, REQ_CAP+16, 4
+// The request lives in the arena: up to REQ_HDR_MAX bytes of request line +
+// headers are read into a buffer of that size; a Content-Length body that
+// does not fit moves everything into one buffer of the full size (bounded
+// by MEMORY_ITEM_MAX / MEMORY_LIMIT: past them, PHP's fatal error → 500).
+.equ REQ_HDR_MAX, 65536
 
 SECTION_DATA
 .p2align 3
-.globl _req_method, _req_method_len, _req_path, _req_path_len
-.globl _req_query, _req_query_len, _req_body, _req_body_len, _req_is_head
-_req_total:      .quad 0
-_req_hdr_end:    .quad 0
-_req_method:     .quad 0
-_req_method_len: .quad 0
-_req_path:       .quad 0
-_req_path_len:   .quad 0
-_req_query:      .quad 0
-_req_query_len:  .quad 0
-_req_body:       .quad 0
-_req_body_len:   .quad 0
-_req_is_head:    .quad 0
 
 // long _request_read(fd) — reads headers + Content-Length body. <=0 on failure.
 FN _request_read
     ENTER
     mov x19, x0
-    LA x20, _req_buf
+    mov x0, #REQ_HDR_MAX
+    add x0, x0, #16
+    bl _arena_alloc
+    cbz x0, 9f
+    mov x20, x0
+    TSTG x20, T_req_buf, x9
+    mov x24, #REQ_HDR_MAX           // capacity
     mov x21, #0                     // total
     mov x22, #-1                    // header end
-1:  mov x2, #REQ_CAP
-    subs x2, x2, x21
+1:  subs x2, x24, x21
     b.eq 3f
     mov x0, x19
     add x1, x20, x21
@@ -56,10 +51,20 @@ FN _request_read
     add x0, x20, x0
     bl _parse_uint
     mov x23, x0
-2:  add x23, x23, x22               // wanted total
-    mov x9, #REQ_CAP
-    cmp x23, x9
-    csel x23, x23, x9, lo
+2:  adds x23, x23, x22              // wanted total
+    b.cs 3f
+    cmp x23, x24
+    b.ls 21f
+    add x0, x23, #16                // a buffer for all of it
+    bl _arena_alloc
+    cbz x0, 3f
+    mov x25, x0
+    mov x1, x20
+    mov x2, x21
+    bl _mem_copy
+    mov x20, x25
+    TSTG x20, T_req_buf, x9
+    mov x24, x23
 21: cmp x21, x23
     b.hs 3f
     mov x0, x19
@@ -70,20 +75,22 @@ FN _request_read
     b.le 3f
     add x21, x21, x0
     b 21b
-3:  STG x21, _req_total, x9
+3:  TSTG x21, T_req_total, x9
     cmp x22, #0
     csel x22, x22, x21, ge
-    STG x22, _req_hdr_end, x9
+    TSTG x22, T_req_hdr_end, x9
     strb wzr, [x20, x21]
     mov x0, x21
+    LEAVE
+9:  mov x0, #0
     LEAVE
 
 // bool _request_parse()
 FN _request_parse
     ENTER
-    LA x19, _req_buf
-    LDG x20, _req_hdr_end
-    LDG x21, _req_total
+    TLDG x19, T_req_buf
+    TLDG x20, T_req_hdr_end
+    TLDG x21, T_req_total
     // method
     mov x0, x19
     mov x1, x20
@@ -92,8 +99,8 @@ FN _request_parse
     cmp x0, #0
     b.le 9f
     mov x22, x0
-    STG x19, _req_method, x9
-    STG x22, _req_method_len, x9
+    TSTG x19, T_req_method, x9
+    TSTG x22, T_req_method_len, x9
     // request target
     add x23, x19, x22
     add x23, x23, #1                // target start
@@ -121,21 +128,21 @@ FN _request_parse
     add x26, x26, #1
     sub x27, x24, x0
     sub x27, x27, #1
-1:  STG x26, _req_query, x9
-    STG x27, _req_query_len, x9
-    STG x23, _req_path, x9          // raw path; route params are decoded
-    STG x25, _req_path_len, x9      // after matching, so %2F stays in-segment
+1:  TSTG x26, T_req_query, x9
+    TSTG x27, T_req_query_len, x9
+    TSTG x23, T_req_path, x9          // raw path; route params are decoded
+    TSTG x25, T_req_path_len, x9      // after matching, so %2F stays in-segment
     // body
     add x0, x19, x20
     sub x1, x21, x20
-    STG x0, _req_body, x9
-    STG x1, _req_body_len, x9
+    TSTG x0, T_req_body, x9
+    TSTG x1, T_req_body_len, x9
     // HEAD?
-    LDG x0, _req_method
-    LDG x1, _req_method_len
+    TLDG x0, T_req_method
+    TLDG x1, T_req_method_len
     LSTR x2, "HEAD"
     bl _slice_eq_cstr
-    STG x0, _req_is_head, x9
+    TSTG x0, T_req_is_head, x9
     mov x0, #1
     LEAVE
 9:  mov x0, #0
@@ -144,8 +151,8 @@ FN _request_parse
 // bool _request_method_is(cstr)
 FN _request_method_is
     mov x2, x0
-    LDG x0, _req_method
-    LDG x1, _req_method_len
+    TLDG x0, T_req_method
+    TLDG x1, T_req_method_len
     b _slice_eq_cstr
 
 // (ptr, len, found) _form_lookup(data, len, name_cstr) — raw (undecoded) value
@@ -198,13 +205,13 @@ FN _form_lookup
 FN _request_input
     ENTER
     mov x19, x0
-    LDG x0, _req_query
-    LDG x1, _req_query_len
+    TLDG x0, T_req_query
+    TLDG x1, T_req_query_len
     mov x2, x19
     bl _form_lookup
     cbnz x2, 5f
-    LDG x0, _req_body
-    LDG x1, _req_body_len
+    TLDG x0, T_req_body
+    TLDG x1, T_req_body_len
     mov x2, x19
     bl _form_lookup
     cbnz x2, 5f
@@ -223,8 +230,8 @@ FN _request_header
     mov x21, x0
     bl _str_len
     mov x22, x0                     // needle length
-    LA x19, _req_buf
-    LDG x20, _req_hdr_end
+    TLDG x19, T_req_buf
+    TLDG x20, T_req_hdr_end
     mov x0, x19
     mov x1, x20
     mov x2, x21
@@ -316,8 +323,8 @@ FN _request_spoof_method
     LSTR x0, "POST"
     bl _request_method_is
     cbz x0, 9f
-    LDG x0, _req_body
-    LDG x1, _req_body_len
+    TLDG x0, T_req_body
+    TLDG x1, T_req_body_len
     LSTR x2, "_method"
     bl _form_lookup
     cbz x2, 9f
@@ -342,8 +349,8 @@ FN _request_spoof_method
     b.ne 1b
     add x9, x9, #1
     b 2b
-3:  STG x22, _req_method, x9
-    STG x23, _req_method_len, x9
+3:  TSTG x22, T_req_method, x9
+    TSTG x23, T_req_method_len, x9
 9:  LEAVE
 
 SECTION_CSTRING

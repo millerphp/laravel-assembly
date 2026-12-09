@@ -1,0 +1,34 @@
+-- fixture: sqlblog
+-- Subqueries: scalar, correlated, IN / NOT IN, EXISTS, in FROM, in ORDER BY / GROUP BY, row values.
+SELECT name, (SELECT count(*) FROM posts p WHERE p.user_id = u.id) AS n FROM users u;
+SELECT name FROM users WHERE id IN (SELECT user_id FROM posts);
+SELECT name FROM users WHERE id NOT IN (SELECT user_id FROM posts);
+SELECT name FROM users WHERE id NOT IN (SELECT user_id FROM comments);
+SELECT name FROM users WHERE id IN (SELECT user_id FROM comments WHERE user_id IS NOT NULL);
+SELECT name FROM users u WHERE EXISTS (SELECT 1 FROM posts p WHERE p.user_id = u.id AND p.views > 300);
+SELECT name FROM users u WHERE NOT EXISTS (SELECT 1 FROM posts p WHERE p.user_id = u.id);
+SELECT title, (SELECT name FROM users WHERE id = posts.user_id) AS author FROM posts WHERE id < 5;
+SELECT (SELECT max(views) FROM posts), (SELECT min(age) FROM users);
+SELECT (SELECT id FROM users ORDER BY id DESC);
+SELECT (SELECT id FROM users WHERE id > 100);
+SELECT title FROM posts WHERE views > (SELECT avg(views) FROM posts) ORDER BY views;
+SELECT title FROM posts p WHERE views = (SELECT max(views) FROM posts q WHERE q.user_id = p.user_id);
+SELECT name FROM users ORDER BY (SELECT count(*) FROM posts WHERE user_id = users.id) DESC, id;
+SELECT x.uid, x.c FROM (SELECT user_id AS uid, count(*) AS c FROM posts GROUP BY user_id) x WHERE x.c > 1;
+SELECT * FROM (SELECT * FROM (SELECT id, name FROM users WHERE id < 3));
+SELECT 1 IN (SELECT 1), 2 IN (SELECT 1), NULL IN (SELECT 1), 1 IN (SELECT NULL), 2 NOT IN (SELECT NULL);
+SELECT 1 IN (), 1 NOT IN (), NULL IN ();
+SELECT 'a' IN ('A', 'b'), 'a' COLLATE NOCASE IN ('A', 'b'), 3 IN (1, 2, 3.0), '3' IN (3);
+SELECT id FROM users WHERE (id, role) IN (SELECT user_id, 'admin' FROM posts);
+SELECT (1, 2) = (1, 2), (1, 2) < (1, 3), (1, NULL) = (1, 2);
+SELECT (SELECT 1, 2);
+SELECT id FROM users WHERE id = (SELECT 1, 2);
+SELECT EXISTS (SELECT 1), EXISTS (SELECT 1 WHERE 0), NOT EXISTS (SELECT * FROM users);
+SELECT u.name FROM users u WHERE u.id IN (SELECT p.user_id FROM posts p WHERE p.id IN (SELECT c.post_id FROM comments c WHERE c.likes > 3));
+SELECT name, (SELECT group_concat(title, '; ') FROM posts WHERE user_id = u.id) FROM users u WHERE id < 4;
+SELECT (SELECT u2.name FROM users u2 WHERE u2.age > u.age ORDER BY u2.age LIMIT 1) AS next_older, u.name FROM users u ORDER BY u.age;
+SELECT name FROM users WHERE age > ALL (SELECT 1);
+SELECT count(*) FROM posts WHERE user_id IN (SELECT id FROM users WHERE role = 'admin') AND views > 10;
+SELECT CASE WHEN EXISTS (SELECT 1 FROM tags WHERE name = 'math') THEN 'yes' ELSE 'no' END;
+SELECT * FROM users WHERE id = (SELECT max(user_id) FROM posts);
+SELECT role, (SELECT count(*) FROM users u2 WHERE u2.role = u.role) FROM users u GROUP BY role;

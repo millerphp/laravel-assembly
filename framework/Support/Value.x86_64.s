@@ -23,11 +23,7 @@
 
 SECTION_DATA
 .p2align 3
-.globl _val_error
-_val_error: .quad 0
 
-BSS _val_trash, TRASH_SIZE, 4
-BSS _val_jstate, 32, 3
 
 SECTION_CSTRING
 l_v_empty:   .asciz ""
@@ -38,8 +34,6 @@ l_v_true:    .asciz "true"
 l_v_false:   .asciz "false"
 l_v_e_oom:   .asciz "Out of memory (request arena exhausted)"
 l_v_e_unsup: .asciz "Unsupported operand types"
-l_v_e_ovf:   .asciz "Integer overflow (floats are not supported)"
-l_v_e_float: .asciz "Non-integer result (floats are not supported)"
 l_v_e_div0:  .asciz "Division by zero"
 l_v_e_mod0:  .asciz "Modulo by zero"
 l_v_e_count: .asciz "count(): Argument #1 ($value) must be of type Countable|array"
@@ -54,9 +48,9 @@ l_v_e_key:   .asciz "Illegal offset type"
 
 # void _val_set_error(msg_cstr) — first error wins (leaf)
 FN _val_set_error
-    cmp qword ptr [rip + _val_error], 0
+    cmp qword ptr fs:[T_val_error], 0
     jne 1f
-    mov qword ptr [rip + _val_error], rdi
+    mov qword ptr fs:[T_val_error], rdi
 1:  ret
 
 # ptr val_alloc(size) — arena allocation; never 0 (sets the error instead)
@@ -67,81 +61,13 @@ val_alloc:
     jnz 1f
     lea rdi, [rip + l_v_e_oom]
     call _val_set_error
-    lea rax, [rip + _val_trash]
+    TLA rax, T_val_trash
 1:  add rsp, 8
     ret
 
 # ============================================================================
 #  Numbers <-> strings
 # ============================================================================
-
-# val_scan_int(rdi = ptr, rsi = len) — leaf; keeps rdi/rsi
-#   -> rax = value, rdx = ndigits, rcx = end, r8 = overflow
-#   Parses the [ws][+-]digits prefix; the value saturates on overflow.
-val_scan_int:
-    xor ecx, ecx
-1:  cmp rcx, rsi
-    jae 3f
-    movzx r9d, byte ptr [rdi + rcx]
-    cmp r9d, 32
-    je 2f
-    lea r10d, [r9 - 9]                  # \t \n \v \f \r
-    cmp r10d, 4
-    ja 3f
-2:  inc rcx
-    jmp 1b
-3:  xor r11d, r11d                      # negative?
-    cmp rcx, rsi
-    jae 5f
-    movzx r9d, byte ptr [rdi + rcx]
-    cmp r9d, 45                         # '-'
-    jne 4f
-    mov r11d, 1
-    inc rcx
-    jmp 5f
-4:  cmp r9d, 43                         # '+'
-    jne 5f
-    inc rcx
-5:  xor eax, eax                        # magnitude
-    xor edx, edx                        # digits
-    xor r8d, r8d                        # overflow
-    movabs r10, 0x1999999999999999      # (2^64-1) / 10
-6:  cmp rcx, rsi
-    jae 8f
-    movzx r9d, byte ptr [rdi + rcx]
-    sub r9d, 48
-    cmp r9d, 9
-    ja 8f
-    inc rdx
-    inc rcx
-    test r8, r8
-    jnz 6b
-    cmp rax, r10
-    ja 7f
-    lea rax, [rax + rax*4]
-    add rax, rax
-    add rax, r9
-    jc 7f
-    jmp 6b
-7:  mov r8d, 1
-    jmp 6b
-8:  movabs r10, 0x8000000000000000      # 2^63
-    test r8, r8
-    jnz 10f
-    test r11, r11
-    jz 9f
-    cmp rax, r10
-    ja 10f
-    neg rax
-    ret
-9:  cmp rax, r10
-    jae 10f
-    ret
-10: mov r8d, 1
-    lea rax, [r10 - 1]                  # INT64_MAX
-    test r11, r11
-    cmovnz rax, r10                     # INT64_MIN when negative
-    ret
 
 # val_canon_int(rdi = ptr, rsi = len) -> rax = ok, rdx = value — leaf
 #   A canonical decimal integer as PHP array keys use it: "7", "-7", "0";
@@ -229,30 +155,12 @@ val_int_str:
     pop rbx
     ret
 
-# (ok, int) _val_is_numeric(ptr, len) — PHP 8 numeric string, integers only:
-#   [ws][+-]digits[ws]   (leaf)
+# (type, value, info) _val_is_numeric(ptr, len) — a PHP 8 numeric string:
+#   type 0 (not numeric), V_INT (value = int) or V_FLOAT (value = bits);
+#   info as _num_scan (Float.<arch>.s), trailing data never allowed
 FN _val_is_numeric
-    call val_scan_int
-    test rdx, rdx
-    jz 9f
-    test r8, r8
-    jnz 9f
-1:  cmp rcx, rsi
-    jae 2f
-    movzx r9d, byte ptr [rdi + rcx]
-    cmp r9d, 32
-    je 3f
-    lea r10d, [r9 - 9]
-    cmp r10d, 4
-    ja 9f
-3:  inc rcx
-    jmp 1b
-2:  mov rdx, rax
-    mov eax, 1
-    ret
-9:  xor eax, eax
     xor edx, edx
-    ret
+    jmp _num_scan
 
 # ============================================================================
 #  Conversions
@@ -262,6 +170,8 @@ FN _val_is_numeric
 FN _val_to_int
     cmp rdi, V_INT
     je 1f
+    cmp rdi, V_FLOAT
+    je 6f
     cmp rdi, V_BOOL
     je 1f
     cmp rdi, V_STR
@@ -278,9 +188,25 @@ FN _val_to_int
     ret
 1:  mov rax, rsi
     ret
-2:  mov rdi, rsi
+2:  sub rsp, 8                          # leading-numeric prefix, 0 if none
+    mov rdi, rsi
     mov rsi, rdx
-    jmp val_scan_int                    # leading-integer prefix, 0 if none
+    mov edx, 1
+    call _num_scan
+    cmp rax, V_FLOAT
+    jne 7f
+    mov rdi, rdx
+    call _flt_to_int_cap                # saturating, like strtol
+    add rsp, 8
+    ret
+7:  xor ecx, ecx
+    test rax, rax
+    cmovz rdx, rcx
+    mov rax, rdx
+    add rsp, 8
+    ret
+6:  mov rdi, rsi
+    jmp _flt_to_int
 3:  test byte ptr [rsi + ARR_FLAGS], ARRF_OBJECT
     jnz 5f
     xor eax, eax
@@ -296,6 +222,14 @@ FN _val_to_int
 FN _val_truthy
     cmp rdi, V_BOOL
     je 1f
+    cmp rdi, V_FLOAT                    # 0.0 and -0.0 are false, NAN is true
+    jne 0f
+    xor eax, eax
+    mov rcx, rsi
+    add rcx, rcx
+    setnz al
+    ret
+0:
     cmp rdi, V_INT
     je 1f
     cmp rdi, V_STR
@@ -347,9 +281,13 @@ FN _val_to_str
     je 3f
     cmp rdi, V_ARRAY
     je 4f
+    cmp rdi, V_FLOAT
+    je 6f
     cmp rdi, V_OBJECT
     jne 9f
     jmp _obj_to_str
+6:  mov rdi, rsi                        # precision 14
+    jmp _flt_to_str
 9:  lea rax, [rip + l_v_empty]          # null, false, tables, rows
     xor edx, edx
     ret
@@ -370,6 +308,43 @@ FN _val_to_str
 5:  lea rdi, [rip + l_v_e_obj2s]
     call _val_set_error
     jmp 9b
+
+# bits _val_to_float(t, a, b) — the (float) cast, zval_get_double: strings
+#   take their leading number (zend_strtod), 0 when there is none
+FN _val_to_float
+    cmp rdi, V_FLOAT
+    je 1f
+    cmp rdi, V_STR
+    je 2f
+    cmp rdi, V_HTML
+    je 2f
+    cmp rdi, V_ARRAY
+    jne 3f
+    test byte ptr [rsi + ARR_FLAGS], ARRF_OBJECT   # stdClass -> 1
+    jnz 4f
+    xor eax, eax                        # arrays -> count != 0
+    cmp qword ptr [rsi + ARR_COUNT], 0
+    setne al
+    mov rsi, rax
+    jmp 5f
+3:  cmp rdi, V_INT
+    je 5f
+    cmp rdi, V_BOOL
+    je 5f
+    lea rax, [rdi - V_TABLE]            # tables, rows, objects -> 1
+    cmp rax, V_OBJECT - V_TABLE
+    jbe 4f
+    xor eax, eax                        # null, undef
+    ret
+4:  mov esi, 1
+5:  cvtsi2sd xmm0, rsi
+    movq rax, xmm0
+    ret
+1:  mov rax, rsi
+    ret
+2:  mov rdi, rsi
+    mov rsi, rdx
+    jmp _flt_strtod
 
 # int _val_count(t, a, b)
 FN _val_count
@@ -422,9 +397,10 @@ val_strcmp:
 # -1/0/1 _val_compare(t1,a1,b1, t2,a2,b2) — PHP 8 <=>
 #   Uncomparable pairs (different array keys, distinct objects) give 1.
 #   rbx t1, r12 a1, r13 b1, r14 t2, r15 a2, [rsp] b2,
-#   [rsp+8] entry cursor, [rsp+16] remaining / saved int
+#   [rsp+8] entry cursor, [rsp+16] remaining / saved int,
+#   [rsp+32..56] numeric strings: type 1, value 1, overflow 1, type 2
 FN _val_compare
-    ENTER 32
+    ENTER 64
     mov rbx, rdi
     mov r12, rsi
     mov r13, rdx
@@ -451,6 +427,10 @@ FN _val_compare
     je 30f
     cmp r14, V_BOOL
     je 30f
+    cmp rbx, V_FLOAT
+    je 120f
+    cmp r14, V_FLOAT
+    je 120f
     cmp rbx, V_INT
     jne 1f
     cmp r14, V_INT
@@ -525,8 +505,13 @@ FN _val_compare
     call _val_is_numeric
     test rax, rax
     jz 51f
+    cmp rax, V_FLOAT
+    je 52f
     mov r15, rdx
     jmp 40b
+52: cvtsi2sd xmm0, r12
+    movq xmm1, rdx
+    jmp 110f
 51: mov rdi, r12
     call val_int_str
     mov rdi, rax
@@ -541,8 +526,13 @@ FN _val_compare
     call _val_is_numeric
     test rax, rax
     jz 61f
+    cmp rax, V_FLOAT
+    je 62f
     mov r12, rdx
     jmp 40b
+62: movq xmm0, rdx
+    cvtsi2sd xmm1, r15
+    jmp 110f
 61: mov rdi, r15
     call val_int_str
     mov rcx, rdx
@@ -557,20 +547,158 @@ FN _val_compare
     call _val_is_numeric
     test rax, rax
     jz 71f
-    mov qword ptr [rsp + 16], rdx
+    mov qword ptr [rsp + 32], rax       # type, value, overflow (-1/0/1)
+    mov qword ptr [rsp + 40], rdx
+    mov r8, rcx
+    shr r8, 1
+    and r8d, 1
+    shr rcx, 2
+    and ecx, 1
+    sub r8, rcx
+    mov qword ptr [rsp + 48], r8
     mov rdi, r15
     mov rsi, qword ptr [rsp]
     call _val_is_numeric
     test rax, rax
     jz 71f
-    mov r12, qword ptr [rsp + 16]
+    mov qword ptr [rsp + 56], rax
+    mov r8, rcx
+    shr r8, 1
+    and r8d, 1
+    shr rcx, 2
+    and ecx, 1
+    sub r8, rcx                         # overflow 2
+    mov r9, qword ptr [rsp + 48]
+    test r9, r9                         # both overflowed the same way, and
+    jz 72f                              # equal as doubles: compare the digits
+    cmp r9, r8
+    jne 72f
+    movq xmm0, qword ptr [rsp + 40]
+    movq xmm1, rdx
+    subsd xmm0, xmm1
+    xorpd xmm1, xmm1
+    ucomisd xmm0, xmm1
+    jp 72f
+    je 71f
+72: cmp qword ptr [rsp + 32], V_FLOAT
+    je 73f
+    cmp qword ptr [rsp + 56], V_FLOAT
+    je 74f
+    mov r12, qword ptr [rsp + 40]       # two ints
     mov r15, rdx
     jmp 40b
+74: test r8, r8                         # int <=> float
+    jz 75f
+    mov rax, r8
+    neg rax
+    jmp 99f
+75: cvtsi2sd xmm0, qword ptr [rsp + 40]
+    movq xmm1, rdx
+    jmp 78f
+73: movq xmm0, qword ptr [rsp + 40]
+    cmp qword ptr [rsp + 56], V_FLOAT
+    je 76f
+    mov rax, qword ptr [rsp + 48]       # float <=> int
+    test rax, rax
+    jnz 99f
+    cvtsi2sd xmm1, rdx
+    jmp 78f
+76: movq xmm1, rdx                      # float <=> float
+    ucomisd xmm0, xmm1
+    jp 78f
+    jne 78f
+    mov rax, qword ptr [rsp + 40]       # the same infinity: compare the digits
+    btr rax, 63
+    mov rcx, 0x7ff0000000000000
+    cmp rax, rcx
+    je 71f
+78: subsd xmm0, xmm1                    # ZEND_NORMALIZE_BOOL(d1 - d2)
+    xorpd xmm1, xmm1
+    xor eax, eax
+    ucomisd xmm0, xmm1
+    jp 99f                              # NAN -> 0
+    seta al
+    mov rcx, -1
+    cmovb rax, rcx
+    jmp 99f
 71: mov rdi, r12
     mov rsi, r13
     mov rdx, r15
     mov rcx, qword ptr [rsp]
     call val_strcmp
+    jmp 99f
+# float <=> int / float / string (and the reverse): as doubles, NAN gives 1
+120: cmp rbx, V_FLOAT
+    jne 125f
+    movq xmm0, r12
+    cmp r14, V_FLOAT
+    jne 121f
+    movq xmm1, r15
+    jmp 110f
+121: cmp r14, V_INT
+    jne 122f
+    cvtsi2sd xmm1, r15
+    jmp 110f
+122: cmp r14, V_STR
+    jne 90f
+    ucomisd xmm0, xmm0
+    jp 111f
+    mov rdi, r15
+    mov rsi, qword ptr [rsp]
+    call _val_is_numeric
+    test rax, rax
+    jz 124f
+    movq xmm1, rdx
+    cmp rax, V_FLOAT
+    je 123f
+    cvtsi2sd xmm1, rdx
+123: movq xmm0, r12
+    jmp 110f
+124: mov rdi, r12                       # non-numeric: as strings
+    call _flt_to_str
+    mov rdi, rax
+    mov rsi, rdx
+    mov rdx, r15
+    mov rcx, qword ptr [rsp]
+    call val_strcmp
+    jmp 99f
+125: movq xmm1, r15                     # x <=> float
+    cmp rbx, V_INT
+    jne 126f
+    cvtsi2sd xmm0, r12
+    jmp 110f
+126: cmp rbx, V_STR
+    jne 90f
+    ucomisd xmm1, xmm1
+    jp 111f
+    mov rdi, r12
+    mov rsi, r13
+    call _val_is_numeric
+    test rax, rax
+    jz 128f
+    movq xmm0, rdx
+    cmp rax, V_FLOAT
+    je 127f
+    cvtsi2sd xmm0, rdx
+127: movq xmm1, r15
+    jmp 110f
+128: mov rdi, r15
+    call _flt_to_str
+    mov rcx, rdx
+    mov rdx, rax
+    mov rdi, r12
+    mov rsi, r13
+    call val_strcmp
+    jmp 99f
+110: ucomisd xmm0, xmm1                 # ZEND_THREEWAY_COMPARE
+    mov eax, 1
+    jp 99f                              # unordered -> 1
+    mov rcx, -1
+    cmovb rax, rcx
+    mov ecx, 0
+    cmove rax, rcx
+    jmp 99f
+111: mov eax, 1
     jmp 99f
 # array <=> array: count first, then op1's keys looked up in op2
 80: cmp r12, r15
@@ -624,7 +752,29 @@ FN _val_compare
 89: xor eax, eax
     jmp 99f
 # everything else. An object compared with an int is converted to 1.
-90: cmp r14, V_INT
+90: cmp r14, V_FLOAT                    # an object compared with a float is 1.0
+    jne 94f
+    mov rdi, rbx
+    mov rsi, r12
+    call val_is_obj
+    test rax, rax
+    jz 93f
+    mov rax, 0x3ff0000000000000
+    movq xmm0, rax
+    movq xmm1, r15
+    jmp 110b
+94: cmp rbx, V_FLOAT
+    jne 95f
+    mov rdi, r14
+    mov rsi, r15
+    call val_is_obj
+    test rax, rax
+    jz 93f
+    movq xmm0, r12
+    mov rax, 0x3ff0000000000000
+    movq xmm1, rax
+    jmp 110b
+95: cmp r14, V_INT
     jne 92f
     mov rdi, rbx
     mov rsi, r12
@@ -657,8 +807,9 @@ FN _val_compare
 
 # bool val_is_obj(t, a) — leaf; stdClass, tables, rows, builtin objects
 val_is_obj:
-    cmp rdi, V_TABLE
-    jge 1f
+    lea rax, [rdi - V_TABLE]
+    cmp rax, V_OBJECT - V_TABLE
+    jbe 1f
     cmp rdi, V_ARRAY
     jne 2f
     mov rax, qword ptr [rsi + ARR_FLAGS]
@@ -700,7 +851,15 @@ FN _val_strict_eq
     jne 8f
     test rbx, rbx
     jz 9f
-    cmp rbx, V_STR
+    cmp rbx, V_FLOAT                    # NAN !== NAN, 0.0 === -0.0
+    jne 2f
+    movq xmm0, r12
+    movq xmm1, r15
+    ucomisd xmm0, xmm1
+    jp 8f
+    jne 8f
+    jmp 9f
+2:  cmp rbx, V_STR
     je 3f
     cmp rbx, V_ARRAY
     je 4f
@@ -773,11 +932,14 @@ FN _val_strict_eq
 #  Arithmetic
 # ============================================================================
 
-# val_num(t, a, b) -> rax = int, rdx = ok — an arithmetic operand as PHP 8
-#   converts it (leaf)
+# val_num(t, a, b) -> rax = type, rdx = value, rcx = ok — an arithmetic
+#   operand as PHP 8 converts it: V_INT or V_FLOAT; leading-numeric strings
+#   ("12abc") count (PHP warns), other strings, arrays and objects do not
 val_num:
     cmp rdi, V_INT
     je 1f
+    cmp rdi, V_FLOAT
+    je 4f
     cmp rdi, V_BOOL
     je 1f
     cmp rdi, V_NULL
@@ -788,25 +950,70 @@ val_num:
     je 3f
     cmp rdi, V_HTML
     je 3f
-    xor eax, eax
+    xor ecx, ecx
+    ret
+1:  mov eax, V_INT
+    mov rdx, rsi
+    mov ecx, 1
+    ret
+2:  mov eax, V_INT
     xor edx, edx
+    mov ecx, 1
     ret
-1:  mov rax, rsi
-    mov edx, 1
+4:  mov eax, V_FLOAT
+    mov rdx, rsi
+    mov ecx, 1
     ret
-2:  xor eax, eax
-    mov edx, 1
-    ret
-3:  mov rdi, rsi
+3:  sub rsp, 8
+    mov rdi, rsi
     mov rsi, rdx
-    call val_scan_int
-    test rdx, rdx                       # ok = has digits and fits in int64
-    jz 4f
-    test r8, r8
-    jnz 4f
     mov edx, 1
+    call _num_scan
+    xor ecx, ecx
+    test rax, rax
+    setnz cl
+    add rsp, 8
     ret
-4:  xor edx, edx
+
+# val_mod_int(t, a, b) -> rax = int, rdx = ok — a % operand: floats wrap
+#   like (int), numeric strings holding a float saturate
+val_mod_int:
+    cmp rdi, V_FLOAT
+    je 1f
+    cmp rdi, V_STR
+    je 2f
+    cmp rdi, V_HTML
+    je 2f
+    sub rsp, 8
+    call val_num
+    mov rax, rdx
+    mov rdx, rcx
+    add rsp, 8
+    ret
+1:  sub rsp, 8
+    mov rdi, rsi
+    call _flt_to_int
+    mov edx, 1
+    add rsp, 8
+    ret
+2:  sub rsp, 8
+    mov rdi, rsi
+    mov rsi, rdx
+    mov edx, 1
+    call _num_scan
+    test rax, rax
+    jz 3f
+    cmp rax, V_FLOAT
+    jne 4f
+    mov rdi, rdx
+    call _flt_to_int_cap
+    mov rdx, rax
+4:  mov rax, rdx
+    mov edx, 1
+    add rsp, 8
+    ret
+3:  xor edx, edx
+    add rsp, 8
     ret
 
 FN _val_add
@@ -828,7 +1035,9 @@ FN _val_pow
     mov eax, 5
     jmp val_arith
 
-# (t,a,b) val_arith(t1,a1,b1, t2,a2,b2; rax = op)
+# (t,a,b) val_arith(t1,a1,b1, t2,a2,b2; rax = op) — PHP 8 arithmetic: int op
+#   int stays an int unless it overflows (then the double operation), / gives
+#   an int only when exact, % works on ints, anything with a float is a float
 #   rbx t1, r12 a1, r13 b1, r14 t2, r15 a2, [rsp] b2, [rsp+8] op, [rsp+16] n1
 val_arith:
     ENTER 32
@@ -850,85 +1059,184 @@ val_arith:
     test eax, ARRF_OBJECT
     jnz 80f
     jmp 70f
-1:  mov rdi, rbx
+1:  cmp qword ptr [rsp + 8], 4
+    je 40f
+    mov rdi, rbx
     mov rsi, r12
     mov rdx, r13
     call val_num
-    test rdx, rdx
+    test rcx, rcx
     jz 80f
-    mov qword ptr [rsp + 16], rax
+    mov rbx, rax                        # rbx/r12 = n1 (type, value)
+    mov r12, rdx
     mov rdi, r14
     mov rsi, r15
     mov rdx, qword ptr [rsp]
     call val_num
-    test rdx, rdx
+    test rcx, rcx
     jz 80f
-    mov rcx, rax                        # rcx = n2
-    mov rax, qword ptr [rsp + 16]       # rax = n1
+    mov r14, rax                        # r14/r15 = n2
+    mov r15, rdx
     mov r8, qword ptr [rsp + 8]
+    cmp r8, 5
+    je 15f
+    cmp rbx, V_INT
+    jne 60f
+    cmp r14, V_INT
+    jne 60f
+    mov rax, r12
+    mov rcx, r15
     cmp r8, 1
     jb 10f
     je 11f
     cmp r8, 3
     jb 12f
-    je 13f
-    cmp r8, 4
-    je 14f
-    jmp 15f
+    jmp 13f
 10: add rax, rcx
-    jo 81f
+    jo 60f
     jmp 90f
 11: sub rax, rcx
-    jo 81f
+    jo 60f
     jmp 90f
 12: imul rax, rcx
-    jo 81f
+    jo 60f
     jmp 90f
 13: test rcx, rcx
     jz 83f
     cmp rcx, -1
     jne 16f
-    neg rax                             # INT64_MIN / -1 overflows
-    jo 81f
+    neg rax                             # INT64_MIN / -1 is a float
+    jo 60f
     jmp 90f
 16: cqo
     idiv rcx
     test rdx, rdx
-    jnz 82f                             # would be a float
+    jnz 60f                             # inexact: a float
     jmp 90f
-14: test rcx, rcx
+# %: both operands as ints
+40: mov rdi, rbx
+    mov rsi, r12
+    mov rdx, r13
+    call val_mod_int
+    test rdx, rdx
+    jz 80f
+    mov r12, rax
+    mov rdi, r14
+    mov rsi, r15
+    mov rdx, qword ptr [rsp]
+    call val_mod_int
+    test rdx, rdx
+    jz 80f
+    mov rcx, rax
+    test rcx, rcx
     jz 84f
     cmp rcx, -1                         # x % -1 == 0 (idiv would trap on INT64_MIN)
-    jne 17f
-    xor eax, eax
-    jmp 90f
-17: cqo
+    je 41f
+    mov rax, r12
+    cqo
     idiv rcx
     mov rax, rdx                        # sign follows the dividend
     jmp 90f
-15: test rcx, rcx
-    js 82f                              # negative exponent -> float
-    mov r9, rax
+41: xor eax, eax
+    jmp 90f
+# **: int ** int (exponent >= 0) by squaring while it fits, like PHP
+#   r13 = l1, r12 = l2, r15 = i
+15: cmp rbx, V_INT
+    jne 50f
+    cmp r14, V_INT
+    jne 50f
+    test r15, r15
+    js 50f
     mov eax, 1
-    test rcx, rcx
     jz 90f
-    cmp r9, 1
-    je 90f
-    test r9, r9
+    xor eax, eax
+    test r12, r12
+    jz 90f
+    mov r13d, 1
+17: test r15, r15
+    jz 19f
+    test r15, 1
     jz 18f
-    cmp r9, -1
-    je 19f
-20: imul rax, r9
-    jo 81f
-    dec rcx
-    jnz 20b
+    dec r15
+    mov rax, r13
+    imul rax, r12
+    jo 20f
+    mov r13, rax
+    jmp 17b
+18: shr r15, 1
+    mov rax, r12
+    imul rax, r12
+    jo 21f
+    mov r12, rax
+    jmp 17b
+19: mov rax, r13
     jmp 90f
-18: xor eax, eax
-    jmp 90f
-19: test rcx, 1
-    jz 90f
-    mov rax, -1                         # (-1) ** odd = -1
-    jmp 90f
+20: cvtsi2sd xmm0, r13                  # overflow: l1 * l2 * pow(l2, i)
+    cvtsi2sd xmm1, r12
+    mulsd xmm0, xmm1
+    movq r13, xmm0
+    cvtsi2sd xmm0, r12
+    movq rdi, xmm0
+    cvtsi2sd xmm1, r15
+    movq rsi, xmm1
+    call _flt_pow
+    movq xmm0, r13
+    movq xmm1, rax
+    mulsd xmm0, xmm1
+    jmp 69f
+21: cvtsi2sd xmm0, r12                  # overflow: l1 * pow(l2 * l2, i)
+    mulsd xmm0, xmm0
+    movq rdi, xmm0
+    cvtsi2sd xmm1, r15
+    movq rsi, xmm1
+    call _flt_pow
+    cvtsi2sd xmm0, r13
+    movq xmm1, rax
+    mulsd xmm0, xmm1
+    jmp 69f
+50: cmp rbx, V_INT                      # pow(double, double)
+    jne 51f
+    cvtsi2sd xmm0, r12
+    movq r12, xmm0
+51: cmp r14, V_INT
+    jne 52f
+    cvtsi2sd xmm0, r15
+    movq r15, xmm0
+52: mov rdi, r12
+    mov rsi, r15
+    call _flt_pow
+    movq xmm0, rax
+    jmp 69f
+# + - * / on doubles
+60: movq xmm0, r12
+    cmp rbx, V_INT
+    jne 61f
+    cvtsi2sd xmm0, r12
+61: movq xmm1, r15
+    cmp r14, V_INT
+    jne 62f
+    cvtsi2sd xmm1, r15
+62: mov r8, qword ptr [rsp + 8]
+    cmp r8, 1
+    jb 63f
+    je 64f
+    cmp r8, 3
+    jb 65f
+    xorpd xmm2, xmm2
+    ucomisd xmm1, xmm2
+    jp 66f
+    je 83f
+66: divsd xmm0, xmm1
+    jmp 69f
+63: addsd xmm0, xmm1
+    jmp 69f
+64: subsd xmm0, xmm1
+    jmp 69f
+65: mulsd xmm0, xmm1
+69: mov eax, V_FLOAT
+    movq rdx, xmm0
+    xor ecx, ecx
+    jmp 99f
 # array + array: union, the left operand's keys win
 #   r13 = entry cursor of op2, r14 = remaining, [rsp+16] = result
 70: mov rdi, r12
@@ -967,10 +1275,6 @@ val_arith:
     xor ecx, ecx
     jmp 99f
 80: lea rdi, [rip + l_v_e_unsup]
-    jmp 89f
-81: lea rdi, [rip + l_v_e_ovf]
-    jmp 89f
-82: lea rdi, [rip + l_v_e_float]
     jmp 89f
 83: lea rdi, [rip + l_v_e_div0]
     jmp 89f
@@ -1034,6 +1338,8 @@ FN _val_concat
 val_key_int:
     cmp rdi, V_INT
     je 1f
+    cmp rdi, V_FLOAT
+    je 3f
     cmp rdi, V_BOOL
     je 1f
     cmp rdi, V_STR
@@ -1046,10 +1352,22 @@ val_key_int:
 1:  mov rax, rsi
     mov edx, 1
     ret
-2:  mov rdi, rsi
+2:  sub rsp, 8
+    mov rdi, rsi
     mov rsi, rdx
     call _val_is_numeric
-    xchg rax, rdx
+    xor ecx, ecx
+    cmp rax, V_INT                      # integer strings only
+    sete cl
+    mov rax, rdx
+    mov rdx, rcx
+    add rsp, 8
+    ret
+3:  sub rsp, 8
+    mov rdi, rsi
+    call _flt_to_int
+    mov edx, 1
+    add rsp, 8
     ret
 
 # (t,a,b) val_row_col(coll, row, name_ptr, name_len) — a column as V_STR
@@ -1244,10 +1562,20 @@ FN _arr_norm_key
     mov rdx, rsi
     ret
 1:  cmp rdi, V_BOOL
-    jne 2f
+    jne 5f
     mov eax, V_INT
     mov rdx, rsi
     xor ecx, ecx
+    ret
+5:  cmp rdi, V_FLOAT                    # floats truncate like (int)
+    jne 2f
+    sub rsp, 8
+    mov rdi, rsi
+    call _flt_to_int
+    mov rdx, rax
+    mov eax, V_INT
+    xor ecx, ecx
+    add rsp, 8
     ret
 2:  cmp rdi, V_STR
     je 3f
@@ -1469,9 +1797,9 @@ val_jreserve:
     push rbx
     push r12
     sub rsp, 8
-    mov rax, qword ptr [rip + _val_jstate + JS_LEN]
+    mov rax, qword ptr fs:[T_val_jstate + JS_LEN]
     add rax, rdi
-    mov rcx, qword ptr [rip + _val_jstate + JS_CAP]
+    mov rcx, qword ptr fs:[T_val_jstate + JS_CAP]
     cmp rax, rcx
     jbe 1f
     lea rbx, [rcx + rcx]
@@ -1485,11 +1813,11 @@ val_jreserve:
     call val_alloc
     mov r12, rax
     mov rdi, rax
-    mov rsi, qword ptr [rip + _val_jstate + JS_BUF]
-    mov rdx, qword ptr [rip + _val_jstate + JS_LEN]
+    mov rsi, qword ptr fs:[T_val_jstate + JS_BUF]
+    mov rdx, qword ptr fs:[T_val_jstate + JS_LEN]
     call _mem_copy
-    mov qword ptr [rip + _val_jstate + JS_BUF], r12
-    mov qword ptr [rip + _val_jstate + JS_CAP], rbx
+    mov qword ptr fs:[T_val_jstate + JS_BUF], r12
+    mov qword ptr fs:[T_val_jstate + JS_CAP], rbx
 1:  add rsp, 8
     pop r12
     pop rbx
@@ -1501,11 +1829,11 @@ val_jputc:
     mov rbx, rdi
     mov edi, 1
     call val_jreserve
-    mov rax, qword ptr [rip + _val_jstate + JS_BUF]
-    mov rcx, qword ptr [rip + _val_jstate + JS_LEN]
+    mov rax, qword ptr fs:[T_val_jstate + JS_BUF]
+    mov rcx, qword ptr fs:[T_val_jstate + JS_LEN]
     mov byte ptr [rax + rcx], bl
     inc rcx
-    mov qword ptr [rip + _val_jstate + JS_LEN], rcx
+    mov qword ptr fs:[T_val_jstate + JS_LEN], rcx
     pop rbx
     ret
 
@@ -1518,10 +1846,10 @@ val_jputs:
     mov r12, rsi
     mov rdi, rsi
     call val_jreserve
-    mov rax, qword ptr [rip + _val_jstate + JS_BUF]
-    mov rcx, qword ptr [rip + _val_jstate + JS_LEN]
+    mov rax, qword ptr fs:[T_val_jstate + JS_BUF]
+    mov rcx, qword ptr fs:[T_val_jstate + JS_LEN]
     lea rdx, [rcx + r12]
-    mov qword ptr [rip + _val_jstate + JS_LEN], rdx
+    mov qword ptr fs:[T_val_jstate + JS_LEN], rdx
     lea rdi, [rax + rcx]
     mov rsi, rbx
     mov rdx, r12
@@ -1686,7 +2014,7 @@ val_jstr:
     or edi, 0xDC00
     call val_jhex4
     jmp 1b
-80: mov qword ptr [rip + _val_jstate + JS_ERR], 1
+80: mov qword ptr fs:[T_val_jstate + JS_ERR], 1
     jmp 99f
 90: mov edi, 34
     call val_jputc
@@ -1809,6 +2137,8 @@ val_jval:
     je 10f
     cmp rbx, V_INT
     je 20f
+    cmp rbx, V_FLOAT
+    je 25f
     cmp rbx, V_STR
     je 30f
     cmp rbx, V_ARRAY
@@ -1832,6 +2162,21 @@ val_jval:
     jmp 99f
 20: mov rdi, r12
     call val_int_str
+    mov rdi, rax
+    mov rsi, rdx
+    call val_jputs
+    jmp 99f
+25: mov rax, r12                        # INF and NAN cannot be encoded
+    shr rax, 52
+    and eax, 0x7ff
+    cmp eax, 0x7ff
+    jne 26f
+    mov qword ptr fs:[T_val_jstate + JS_ERR], 1
+    mov edi, 48
+    call val_jputc
+    jmp 99f
+26: mov rdi, r12                        # shortest round trip
+    call _flt_json
     mov rdi, rax
     mov rsi, rdx
     call val_jputs
@@ -1881,15 +2226,15 @@ val_jval:
 # (ptr, len) _val_json(t, a, b) — "" when the value has invalid UTF-8
 FN _val_json
     ENTER
-    mov qword ptr [rip + _val_jstate + JS_BUF], 0
-    mov qword ptr [rip + _val_jstate + JS_LEN], 0
-    mov qword ptr [rip + _val_jstate + JS_CAP], 0
-    mov qword ptr [rip + _val_jstate + JS_ERR], 0
+    mov qword ptr fs:[T_val_jstate + JS_BUF], 0
+    mov qword ptr fs:[T_val_jstate + JS_LEN], 0
+    mov qword ptr fs:[T_val_jstate + JS_CAP], 0
+    mov qword ptr fs:[T_val_jstate + JS_ERR], 0
     call val_jval
-    cmp qword ptr [rip + _val_jstate + JS_ERR], 0
+    cmp qword ptr fs:[T_val_jstate + JS_ERR], 0
     jne 1f
-    mov rax, qword ptr [rip + _val_jstate + JS_BUF]
-    mov rdx, qword ptr [rip + _val_jstate + JS_LEN]
+    mov rax, qword ptr fs:[T_val_jstate + JS_BUF]
+    mov rdx, qword ptr fs:[T_val_jstate + JS_LEN]
     jmp 2f
 1:  lea rax, [rip + l_v_empty]
     xor edx, edx

@@ -58,7 +58,7 @@ FN _auth_login
     ENTER
     mov x19, x0
     bl _session_regenerate
-    LDG x9, _sess_cur
+    TLDG x9, T_sess_cur
     cbz x9, 9f
     str x19, [x9, #S_USER]
 9:  LEAVE
@@ -69,7 +69,7 @@ FN _auth_logout
 
 // id _auth_id() — 0 for a guest (or a user id that no longer exists)
 FN _auth_id
-    LDG x9, _sess_cur
+    TLDG x9, T_sess_cur
     mov x0, #0
     cbz x9, 1f
     ldr x0, [x9, #S_USER]
@@ -189,7 +189,7 @@ FN _bd_else_auth
 FN _else_auth_cond
     stp x29, x30, [sp, #-16]!
     mov x29, sp
-    LA x9, _dir_tok
+    TLA x9, T_dir_tok
     ldr x9, [x9, #DT_NLEN]
     cmp x9, #8                      // "elseauth"; "elseguest" is 9
     cset x10, eq

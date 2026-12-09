@@ -1,0 +1,58 @@
+[{"count(*)":10,"count(age)":9,"count(score)":8,"sum(age)":573,"avg(age)":63.666666666666664,"min(age)":30,"max(age)":88,"total(age)":573}]
+[{"count(*)":0,"sum(age)":null,"avg(age)":null,"min(age)":null,"max(age)":null,"total(age)":0,"group_concat(name)":null}]
+[{"role":"admin","count(*)":2},{"role":"editor","count(*)":2},{"role":"guest","count(*)":1},{"role":"member","count(*)":5}]
+[{"role":"member","n":5},{"role":"admin","n":2},{"role":"editor","n":2},{"role":"guest","n":1}]
+[{"role":"admin","active":1,"count(*)":2},{"role":"editor","active":1,"count(*)":2},{"role":"guest","active":1,"count(*)":1},{"role":"member","active":0,"count(*)":2},{"role":"member","active":1,"count(*)":3}]
+[{"role":"admin","avg(score)":93.25,"sum(score)":186.5,"max(score)":95},{"role":"editor","avg(score)":98.7,"sum(score)":197.4,"max(score)":99.9},{"role":"member","avg(score)":80.75,"sum(score)":323,"max(score)":88.25}]
+[{"role":"editor"}]
+[{"user_id":7,"count(*)":1,"sum(views)":1000},{"user_id":6,"count(*)":2,"sum(views)":999},{"user_id":4,"count(*)":2,"sum(views)":450},{"user_id":8,"count(*)":1,"sum(views)":420},{"user_id":3,"count(*)":2,"sum(views)":355},{"user_id":1,"count(*)":3,"sum(views)":204}]
+[{"user_id":1,"max(views)":120,"title":"Hello World"},{"user_id":2,"max(views)":7,"title":"Computable Numbers"},{"user_id":3,"max(views)":300,"title":"Debugging"},{"user_id":4,"max(views)":300,"title":"Goto Considered Harmful"},{"user_id":6,"max(views)":999,"title":"TAOCP"},{"user_id":7,"max(views)":1000,"title":"Linux"},{"user_id":8,"max(views)":420,"title":"Apollo"}]
+[{"user_id":1,"min(views)":42,"title":"Notes on the Engine"},{"user_id":2,"min(views)":7,"title":"Computable Numbers"},{"user_id":3,"min(views)":55,"title":"COBOL"},{"user_id":4,"min(views)":150,"title":"Shortest Paths"},{"user_id":6,"min(views)":0,"title":"Literate Programming"},{"user_id":7,"min(views)":1000,"title":"Linux"},{"user_id":8,"min(views)":420,"title":"Apollo"}]
+[{"max(views)":1000,"title":"Linux"}]
+[{"min(views)":0,"title":"Literate Programming","id":9}]
+[{"count(*)":12,"title":"Hello World"}]
+[{"sum(views)":355,"title":"Debugging"}]
+[{"count(DISTINCT user_id)":7,"count(user_id)":12,"count(DISTINCT rating)":9}]
+[{"sum(DISTINCT views)":3093,"avg(DISTINCT views)":309.3}]
+[{"count(*) FILTER (WHERE views > 100)":7,"sum(views) FILTER (WHERE user_id = 1)":204}]
+[{"group_concat(name, '; ')":"Ada Lovelace; Grace Hopper"}]
+[{"group_concat(name ORDER BY name DESC)":"ken,Zed,Margaret Hamilton,Linus Torvalds,Grace Hopper,Edsger Dijkstra,Donald Knuth,Barbara Liskov,Alan Turing,Ada Lovelace"}]
+[{"group_concat(DISTINCT role)":"admin,editor,guest,member"}]
+[{"string_agg(title, '|' ORDER BY views, id)":"Literate Programming|Computable Numbers|Notes on the Engine|Analytical Engine|COBOL|Hello World|Shortest Paths|Debugging|Goto Considered Harmful|Apollo|TAOCP|Linux"}]
+[{"role":"admin","group_concat(name, ', ' ORDER BY age)":"Ada Lovelace, Grace Hopper"},{"role":"editor","group_concat(name, ', ' ORDER BY age)":"Donald Knuth, Margaret Hamilton"},{"role":"guest","group_concat(name, ', ' ORDER BY age)":"Zed"},{"role":"member","group_concat(name, ', ' ORDER BY age)":"Barbara Liskov, Alan Turing, Linus Torvalds, Edsger Dijkstra, ken"}]
+[{"sum(rating)":43.9,"avg(rating)":3.9909090909090907,"total(rating)":43.9,"max(rating)":"n\/a","min(rating)":3}]
+[{"typeof(sum(views))":"integer","typeof(avg(views))":"real","typeof(total(views))":"real","typeof(sum(score))":"real"}]
+[{"max(name)":"ken","min(name)":"Ada Lovelace","max(email COLLATE NOCASE)":"zed@example.com"}]
+[{"count(*)":2},{"count(*)":2},{"count(*)":1},{"count(*)":5}]
+[{"role":"member","count(*)":3},{"role":"editor","count(*)":2},{"role":"admin","count(*)":1}]
+[{"old":null,"count(*)":1},{"old":0,"count(*)":3},{"old":1,"count(*)":6}]
+[{"month":null,"count(*)":1},{"month":"2024-01","count(*)":1},{"month":"2024-02","count(*)":1},{"month":"2024-03","count(*)":2},{"month":"2024-04","count(*)":2},{"month":"2024-05","count(*)":1},{"month":"2024-06","count(*)":2}]
+[{"published_at IS NULL":0,"count(*)":10,"sum(views)":3278},{"published_at IS NULL":1,"count(*)":2,"sum(views)":157}]
+[{"count(*) + 1":13,"sum(views) \/ count(*)":286,"max(views) - min(views)":1000}]
+[{"user_id":1},{"user_id":3},{"user_id":4}]
+[{"role":"admin","count(*)":2},{"role":"editor","count(*)":2},{"role":"member","count(*)":5}]
+[{"abs(sum(-views))":3435}]
+{"error":"SQLSTATE[HY000]: General error: 1 misuse of aggregate function count()"}
+{"error":"SQLSTATE[HY000]: General error: 1 aggregate functions are not allowed in the GROUP BY clause"}
+{"error":"SQLSTATE[HY000]: General error: 1 HAVING clause on a non-aggregate query"}
+{"error":"SQLSTATE[HY000]: General error: 1 misuse of aggregate function count()"}
+{"error":"SQLSTATE[HY000]: General error: 1 wrong number of arguments to function count()"}
+{"error":"SQLSTATE[HY000]: General error: 1 wrong number of arguments to function sum()"}
+{"error":"SQLSTATE[HY000]: General error: 1 no such function: nosuch"}
+{"error":"SQLSTATE[HY000]: General error: 1 wrong number of arguments to function abs()"}
+{"error":"SQLSTATE[HY000]: General error: 1 wrong number of arguments to function abs()"}
+{"error":"SQLSTATE[HY000]: General error: 1 wrong number of arguments to function count()"}
+{"error":"SQLSTATE[HY000]: General error: 1 1st GROUP BY term out of range - should be between 1 and 1"}
+{"error":"SQLSTATE[HY000]: General error: 1 1st ORDER BY term out of range - should be between 1 and 2"}
+[{"user_id":1,"count(c.id)":4},{"user_id":2,"count(c.id)":0},{"user_id":3,"count(c.id)":3},{"user_id":4,"count(c.id)":2},{"user_id":6,"count(c.id)":2},{"user_id":7,"count(c.id)":1},{"user_id":8,"count(c.id)":2}]
+[{"top":1000,"name":"Linus Torvalds"},{"top":999,"name":"Donald Knuth"},{"top":420,"name":"Margaret Hamilton"},{"top":300,"name":"Grace Hopper"},{"top":300,"name":"Edsger Dijkstra"},{"top":120,"name":"Ada Lovelace"},{"top":7,"name":"Alan Turing"},{"top":null,"name":"Barbara Liskov"},{"top":null,"name":"ken"},{"top":null,"name":"Zed"}]
+[{"role":"admin","sum(p.views)":559},{"role":"editor","sum(p.views)":1419},{"role":"member","sum(p.views)":1457}]
+[{"count(*)":4}]
+[{"avg(x)":1.5}]
+{"error":"SQLSTATE[HY000]: General error: 1 integer overflow"}
+{"error":"SQLSTATE[HY000]: General error: 1 integer overflow"}
+[{"sum(x)":0.6,"avg(x)":0.19999999999999998}]
+[{"min(x)":1,"max(x)":"\u0001"}]
+[{"count(*)":5}]
+[{"role":"admin","c":2},{"role":"editor","c":2},{"role":"member","c":5}]
+[{"active":1,"count(*)":8}]

@@ -14,6 +14,13 @@
 //
 //  Routed web requests (everything but /api) run through _web_middleware:
 //  StartSession, then VerifyCsrfToken for state-changing methods (419).
+//
+//  Threads (phase T): the table is shared, guarded by _sess_mutex. A request
+//  works on its own copy (T_sess_work in the thread context): StartSession
+//  copies the record in, _session_finish writes it back under the id it was
+//  loaded with (or into a fresh slot) — Laravel's load-at-start /
+//  save-at-end, so concurrent requests of one session are last-write-wins,
+//  as with Laravel's file driver, and never see a half-written record.
 // ============================================================================
 .include "laravel.inc"
 .include "session.inc"
@@ -22,10 +29,8 @@ BSS _sessions, SESS_MAX * SESS_SIZE, 4
 
 SECTION_DATA
 .p2align 3
-.globl _sess_cur
-_sess_cur:         .quad 0          // the current request's session, or 0
 _sess_clock:       .quad 0          // LRU clock
-_sess_cookie_due:  .quad 0          // send Set-Cookie for _sess_cur
+_sess_mutex:       .quad 0          // guards _sessions and _sess_clock (phase T)
 
 SECTION_CSTRING
 l_alnum:      .ascii "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
@@ -241,8 +246,10 @@ FN _sess_age
 // ---------------------------------------------------------------------------
 // void _session_reset() — per request, before anything else
 FN _session_reset
-    STG xzr, _sess_cur, x9
-    STG xzr, _sess_cookie_due, x9
+    TSTG xzr, T_sess_cur, x9
+    TSTG xzr, T_sess_cookie_due, x9
+    TLA x9, T_sess_orig
+    str xzr, [x9, #40]              // not loaded from the table
     ret
 
 // int _StartSession() — middleware: pick up the cookie's session (if it is
@@ -253,43 +260,93 @@ FN _StartSession
     LA x0, l_cookie
     bl _request_cookie
     cbz x0, 9f
+    mov x20, x0
+    mov x21, x1
+    LA x0, _sess_mutex
+    bl _mutex_lock
+    mov x0, x20
+    mov x1, x21
     bl _sess_lookup
-    cbz x0, 9f
+    cbz x0, 8f
     mov x19, x0
-    bl _sess_age
-    mov x0, x19
     bl _sess_touch
-    STG x19, _sess_cur, x9
+    TLA x20, T_sess_work            // the request's copy
+    ldr x2, [x19, #S_DLEN]
+    add x2, x2, #S_DATA
+    mov x0, x20
+    mov x1, x19
+    bl _mem_copy
+    LA x0, _sess_mutex
+    bl _mutex_unlock
+    TLA x0, T_sess_orig             // the id it was loaded under
+    add x1, x20, #S_ID
+    mov x2, #SESS_ID_LEN
+    bl _mem_copy
+    TLA x9, T_sess_orig
+    mov x10, #1
+    str x10, [x9, #40]
+    mov x0, x20
+    bl _sess_age
+    TSTG x20, T_sess_cur, x9
 9:  mov x0, #0
     LEAVE
+8:  LA x0, _sess_mutex
+    bl _mutex_unlock
+    b 9b
 
 // slot _session_ensure() — the current session, created (new id and token,
 // cookie queued) when there is none. 0 only without randomness.
 FN _session_ensure
     ENTER
-    LDG x19, _sess_cur
+    TLDG x19, T_sess_cur
     cbnz x19, 9f
-    bl _sess_alloc
-    mov x19, x0
+    TLA x19, T_sess_work            // a new session: written to the table at the end
+    str xzr, [x19, #S_USER]
+    str xzr, [x19, #S_DLEN]
+    mov x9, #1
+    str x9, [x19, #S_USED]
+    mov x0, x19
     bl _sess_new_ids
     cbnz x0, 1f
-    str xzr, [x19, #S_USED]         // no randomness: no session
-    mov x19, #0
+    mov x19, #0                     // no randomness: no session
     b 9f
-1:  mov x0, x19
-    bl _sess_touch
-    STG x19, _sess_cur, x9
+1:  TSTG x19, T_sess_cur, x9
     mov x9, #1
-    STG x9, _sess_cookie_due, x10
+    TSTG x9, T_sess_cookie_due, x10
 9:  mov x0, x19
     LEAVE
 
 // void _session_finish() — queue the session cookie when the browser needs it
 FN _session_finish
     ENTER
-    LDG x19, _sess_cur
+    TLDG x19, T_sess_cur
     cbz x19, 9f
-    LDG x9, _sess_cookie_due
+    TLA x9, T_sess_work
+    cmp x19, x9
+    b.ne 5f                         // view:render's fake session lives in the table
+    LA x0, _sess_mutex
+    bl _mutex_lock
+    mov x20, #0
+    TLA x21, T_sess_orig
+    ldr x9, [x21, #40]
+    cbz x9, 2f
+    mov x0, x21
+    mov x1, #SESS_ID_LEN
+    bl _sess_lookup                 // still there (not evicted meanwhile)?
+    mov x20, x0
+2:  cbnz x20, 3f
+    bl _sess_alloc
+    mov x20, x0
+3:  ldr x2, [x19, #S_DLEN]
+    add x2, x2, #S_DATA
+    mov x0, x20
+    mov x1, x19
+    bl _mem_copy
+    mov x0, x20
+    bl _sess_touch
+    LA x0, _sess_mutex
+    bl _mutex_unlock
+5:  TLDG x9, T_sess_cookie_due
     cbz x9, 9f
     LA x0, l_cookie
     add x1, x19, #S_ID
@@ -305,7 +362,7 @@ FN _session_regenerate
     cbz x0, 9f
     bl _sess_new_ids
     mov x9, #1
-    STG x9, _sess_cookie_due, x10
+    TSTG x9, T_sess_cookie_due, x10
 9:  LEAVE
 
 // void _session_invalidate() — session()->invalidate() + regenerateToken():
@@ -318,7 +375,7 @@ FN _session_invalidate
     str xzr, [x0, #S_USER]
     bl _sess_new_ids
     mov x9, #1
-    STG x9, _sess_cookie_due, x10
+    TSTG x9, T_sess_cookie_due, x10
 9:  LEAVE
 
 // (ptr, len) _session_token() — csrf_token(); starts a session if needed.
@@ -362,7 +419,7 @@ FN _session_find
     mov x19, x0
     mov x20, x1
     mov x21, x2
-    LDG x22, _sess_cur
+    TLDG x22, T_sess_cur
     cbz x22, 8f
     add x23, x22, #S_DATA
     ldr x9, [x22, #S_DLEN]
@@ -406,7 +463,7 @@ FN _session_forget
     mov x19, x0
     mov x20, x1
     mov x21, x2
-    LDG x22, _sess_cur
+    TLDG x22, T_sess_cur
     cbz x22, 9f
     add x23, x22, #S_DATA           // read
     mov x24, x23                    // write
@@ -518,8 +575,8 @@ FN _session_flash_cstr
 // when it answered the request itself.
 FN _web_middleware
     ENTER
-    LDG x19, _req_path
-    LDG x20, _req_path_len
+    TLDG x19, T_req_path
+    TLDG x20, T_req_path_len
     mov x0, x19
     mov x1, x20
     LSTR x2, "/api"
@@ -549,7 +606,7 @@ FN _VerifyCsrfToken
     LSTR x0, "OPTIONS"
     bl _request_method_is
     cbnz x0, 7f
-    LDG x19, _sess_cur
+    TLDG x19, T_sess_cur
     cbz x19, 8f                     // no session: nothing can match
     LSTR x0, "_token"
     bl _request_input
@@ -591,7 +648,7 @@ FN _session_fake
     bl _mem_copy
     mov x0, x19
     bl _sess_touch
-    STG x19, _sess_cur, x9
+    TSTG x19, T_sess_cur, x9
     LSTR x0, "BLADE_STATE"
     bl _env
     cbz x0, 9f

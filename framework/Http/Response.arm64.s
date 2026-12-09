@@ -3,21 +3,18 @@
 // ============================================================================
 .include "laravel.inc"
 
-.equ RES_CAP, 0x200000              // 2 MiB body
-BSS _res_body, RES_CAP, 4
-BSS _res_hdr, 8192, 4
+.include "mem.inc"
+
+// The body is a chunk-pool run that grows by doubling (_res_grow): no cap
+// but MEMORY_ITEM_MAX / MEMORY_LIMIT, where PHP's "Allowed memory size"
+// fatal error is raised under a _mem_catch (Support/Memory). A body above
+// RES_KEEP is given back to the pool at the next _response_reset.
+.equ RES_INIT, 0x40000              // 256 KiB, allocated at the first echo
+.equ RES_KEEP, 0x200000             // 2 MiB
 .equ RES_EXTRA_CAP, 2048            // headers added with _response_header
-BSS _res_extra, RES_EXTRA_CAP, 4
 
 SECTION_DATA
 .p2align 3
-.globl _res_status, _res_len, _res_body
-_res_status:  .quad 200
-_res_len:     .quad 0
-_res_ctype:   .quad 0
-_res_loc:     .quad 0
-_res_loc_len: .quad 0
-_res_extra_len: .quad 0
 
 SECTION_CSTRING
 l_ctype_html: .asciz "text/html; charset=UTF-8"
@@ -25,40 +22,103 @@ l_ctype_html: .asciz "text/html; charset=UTF-8"
 // void _response_reset()
 FN _response_reset
     mov x9, #200
-    STG x9, _res_status, x10
-    STG xzr, _res_len, x10
-    STG xzr, _res_loc, x10
-    STG xzr, _res_loc_len, x10
-    STG xzr, _res_extra_len, x10
+    TSTG x9, T_res_status, x10
+    TSTG xzr, T_res_len, x10
+    TSTG xzr, T_res_loc, x10
+    TSTG xzr, T_res_loc_len, x10
+    TSTG xzr, T_res_extra_len, x10
     LA x9, l_ctype_html
-    STG x9, _res_ctype, x10
+    TSTG x9, T_res_ctype, x10
+    TLDG x1, T_res_cap                // a big body goes back to the pool
+    mov x9, #RES_KEEP
+    cmp x1, x9
+    b.hi 1f
     ret
+1:  TLDG x0, T_res_buf
+    TSTG xzr, T_res_buf, x10
+    TSTG xzr, T_res_cap, x10
+    b _chunk_free
+
+// void _response_release() — the body buffer back to the pool (a worker
+// thread that exits, phase T)
+FN _response_release
+    TLDG x0, T_res_buf
+    TLDG x1, T_res_cap
+    TSTG xzr, T_res_buf, x10
+    TSTG xzr, T_res_cap, x10
+    TSTG xzr, T_res_len, x10
+    cbz x0, 1f
+    b _chunk_free
+1:  ret
+
+// bool _res_grow(need) — capacity for `need` bytes of body (copying what is
+// there); 0 when refused (outside a _mem_catch: the caller truncates)
+FN _res_grow
+    ENTER
+    mov x19, x0
+    TLDG x20, T_res_cap
+    cmp x19, x20
+    b.ls 8f
+    lsl x21, x20, #1                // max(2 cap, need, RES_INIT)
+    cmp x21, x19
+    csel x21, x19, x21, lo
+    mov x9, #RES_INIT
+    cmp x21, x9
+    csel x21, x9, x21, lo
+    mov x9, #MEM_CHUNK_MASK
+    add x21, x21, x9
+    and x21, x21, #~MEM_CHUNK_MASK
+    LDG x9, _mem_item_max
+    cmp x21, x9
+    b.ls 1f
+    cmp x19, x9                     // over the item cap: as much as allowed
+    b.hi 7f
+    mov x21, x9
+1:  mov x0, x21
+    bl _chunk_alloc
+    cbz x0, 6f
+    mov x22, x0
+    TLDG x1, T_res_buf
+    TLDG x2, T_res_len
+    bl _mem_copy
+    TLDG x0, T_res_buf
+    mov x1, x20
+    bl _chunk_free
+    TSTG x22, T_res_buf, x9
+    TSTG x21, T_res_cap, x9
+8:  mov x0, #1
+    LEAVE
+7:  mov x1, #MEM_E_ITEM
+6:  mov x0, x19
+    bl _mem_fail
+    mov x0, #0
+    LEAVE
 
 // void _response_status(code)
 FN _response_status
-    STG x0, _res_status, x9
+    TSTG x0, T_res_status, x9
     ret
 
 // void _response_type(cstr)
 FN _response_type
-    STG x0, _res_ctype, x9
+    TSTG x0, T_res_ctype, x9
     ret
 
 // void _response_clear() — discard body written so far
 FN _response_clear
-    STG xzr, _res_len, x9
+    TSTG xzr, T_res_len, x9
     ret
 
 // void _echo(ptr, len) — append raw bytes to the response body
 FN _echo
-    LA x9, _res_len
+    TLA x9, T_res_len
     ldr x10, [x9]
     add x11, x10, x1
-    mov x12, #RES_CAP
+    TLDG x12, T_res_cap
     cmp x11, x12
-    b.hi 9f
+    b.hi 2f
     str x11, [x9]
-    LA x12, _res_body
+    TLDG x12, T_res_buf
     add x12, x12, x10
     cbz x1, 9f
 1:  ldrb w3, [x0], #1
@@ -66,6 +126,16 @@ FN _echo
     subs x1, x1, #1
     b.ne 1b
 9:  ret
+2:  stp x29, x30, [sp, #-32]!       // grow, then append
+    mov x29, sp
+    stp x0, x1, [sp, #16]
+    mov x0, x11
+    bl _res_grow
+    mov x9, x0
+    ldp x0, x1, [sp, #16]
+    ldp x29, x30, [sp], #32
+    cbnz x9, _echo
+    ret                             // refused: dropped (no catch)
 
 // void _echo_cstr(cstr)
 FN _echo_cstr
@@ -88,16 +158,41 @@ FN _echo_uint
     ldp x29, x30, [sp], #48
     ret
 
+// RES_ROOM — inside _echo_e / _echo_json: x10 = length, x12 = buffer,
+// x13 = capacity - 16. When x10 >= x13 the body grows (x0, x1 kept), or the
+// rest is dropped (branch to \full).
+.macro RES_ROOM full
+    cmp x10, x13
+    b.lo room_ok_\@
+    stp x29, x30, [sp, #-32]!
+    mov x29, sp
+    stp x0, x1, [sp, #16]
+    str x10, [x9]
+    add x0, x10, #4096
+    add x0, x0, x1
+    bl _res_grow
+    mov x14, x0
+    ldp x0, x1, [sp, #16]
+    ldp x29, x30, [sp], #32
+    TLA x9, T_res_len
+    ldr x10, [x9]
+    TLDG x12, T_res_buf
+    TLDG x13, T_res_cap
+    sub x13, x13, #16
+    cbz x14, \full
+room_ok_\@:
+.endm
+
 // void _echo_e(ptr, len) — {{ }} : htmlspecialchars(ENT_QUOTES)
 FN _echo_e
-    LA x9, _res_len
+    TLA x9, T_res_len
     ldr x10, [x9]
-    LA x12, _res_body
-    mov x13, #RES_CAP
-    sub x13, x13, #8
+    TLDG x12, T_res_buf
+    TLDG x13, T_res_cap
+    subs x13, x13, #16
+    csel x13, xzr, x13, lo
 1:  cbz x1, 9f
-    cmp x10, x13
-    b.hs 9f
+    RES_ROOM 9f
     ldrb w3, [x0], #1
     sub x1, x1, #1
     cmp w3, #38
@@ -132,19 +227,18 @@ FN _echo_e
 
 // void _echo_json(ptr, len) — a JSON string literal, quoted and escaped
 FN _echo_json
-    LA x9, _res_len
+    TLA x9, T_res_len
     ldr x10, [x9]
-    LA x12, _res_body
-    mov x13, #RES_CAP
-    sub x13, x13, #16
-    cmp x10, x13
-    b.hs 9f
+    TLDG x12, T_res_buf
+    TLDG x13, T_res_cap
+    subs x13, x13, #16
+    csel x13, xzr, x13, lo
+    RES_ROOM 9f
     mov w3, #34
     strb w3, [x12, x10]
     add x10, x10, #1
 1:  cbz x1, 8f
-    cmp x10, x13
-    b.hs 8f
+    RES_ROOM 8f
     ldrb w3, [x0], #1
     sub x1, x1, #1
     cmp w3, #34
@@ -175,7 +269,10 @@ FN _echo_json
     strb w4, [x12, x10]
     add x10, x10, #1
     b 1b
-8:  mov w3, #34
+8:  TLDG x13, T_res_cap               // the closing quote (the 16 spare bytes)
+    cmp x10, x13
+    b.hs 9f
+    mov w3, #34
     strb w3, [x12, x10]
     add x10, x10, #1
 9:  str x10, [x9]
@@ -216,9 +313,9 @@ FN _redirect
     bl _abort
     LEAVE
 1:  bl _arena_dup
-    STG x0, _res_loc, x9
-    STG x1, _res_loc_len, x9
-    STG x21, _res_status, x9
+    TSTG x0, T_res_loc, x9
+    TSTG x1, T_res_loc_len, x9
+    TSTG x21, T_res_status, x9
     bl _response_clear
     LSTR x0, "<!DOCTYPE html><meta http-equiv='refresh' content='0;url="
     bl _echo_cstr
@@ -262,13 +359,13 @@ FN _response_header
     add x9, x9, #1
     b 1b
 2:  bl _str_len
-    LDG x22, _res_extra_len
+    TLDG x22, T_res_extra_len
     add x9, x22, x0
     add x9, x9, x21
     add x9, x9, #4                  // ": " + CRLF
     cmp x9, #RES_EXTRA_CAP
     b.hi 8f
-    LA x23, _res_extra
+    TLA x23, T_res_extra
     add x0, x23, x22
     mov x1, x19
     bl _buf_cstr
@@ -284,7 +381,7 @@ FN _response_header
     mov w9, #10
     strb w9, [x0], #1
     sub x9, x0, x23
-    STG x9, _res_extra_len, x10
+    TSTG x9, T_res_extra_len, x10
     mov x0, #1
     LEAVE
 8:  mov x0, #0
@@ -333,10 +430,10 @@ FN _abort
     ENTER
     sub sp, sp, #64
     mov x19, x0
-    STG x19, _res_status, x9
+    TSTG x19, T_res_status, x9
     bl _response_clear
     LA x9, l_ctype_html
-    STG x9, _res_ctype, x10
+    TSTG x9, T_res_ctype, x10
     mov x0, sp
     LSTR x1, "errors."
     bl _buf_cstr
@@ -363,7 +460,7 @@ FN _abort
     mov x0, x19
     bl _status_text
     bl _echo_cstr
-2:  STG x19, _res_status, x9
+2:  TSTG x19, T_res_status, x9
     add sp, sp, #64
     LEAVE
 
@@ -371,41 +468,41 @@ FN _abort
 FN _response_send
     ENTER
     mov x19, x0
-    LA x20, _res_hdr
+    TLA x20, T_res_hdr
     mov x0, x20
     LSTR x1, "HTTP/1.1 "
     bl _buf_cstr
-    LDG x1, _res_status
+    TLDG x1, T_res_status
     bl _buf_uint
     mov w9, #32
     strb w9, [x0], #1
     mov x21, x0
-    LDG x0, _res_status
+    TLDG x0, T_res_status
     bl _status_text
     mov x1, x0
     mov x0, x21
     bl _buf_cstr
     LSTR x1, "\r\nContent-Type: "
     bl _buf_cstr
-    LDG x1, _res_ctype
+    TLDG x1, T_res_ctype
     bl _buf_cstr
     LSTR x1, "\r\nContent-Length: "
     bl _buf_cstr
-    LDG x1, _res_len
+    TLDG x1, T_res_len
     bl _buf_uint
     LSTR x1, "\r\n"
     bl _buf_cstr
-    LDG x2, _res_loc_len
+    TLDG x2, T_res_loc_len
     cbz x2, 1f
     LSTR x1, "Location: "
     bl _buf_cstr
-    LDG x1, _res_loc
-    LDG x2, _res_loc_len
+    TLDG x1, T_res_loc
+    TLDG x2, T_res_loc_len
     bl _mem_copy
     LSTR x1, "\r\n"
     bl _buf_cstr
-1:  LA x1, _res_extra
-    LDG x2, _res_extra_len
+1:  TLA x1, T_res_extra
+    TLDG x2, T_res_extra_len
     bl _mem_copy
     LSTR x1, "X-Powered-By: Laravel/Assembly (arm64)\r\nX-Frame-Options: SAMEORIGIN\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n"
     bl _buf_cstr
@@ -413,11 +510,11 @@ FN _response_send
     mov x1, x20
     mov x0, x19
     bl _write_all
-    LDG x9, _req_is_head
+    TLDG x9, T_req_is_head
     cbnz x9, 2f
     mov x0, x19
-    LA x1, _res_body
-    LDG x2, _res_len
+    TLDG x1, T_res_buf
+    TLDG x2, T_res_len
     bl _write_all
 2:  LEAVE
 

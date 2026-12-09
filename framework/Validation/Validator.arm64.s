@@ -229,11 +229,11 @@ FN _validate
     bl _session_put
     add x21, x21, #1
     b 51b
-52: LDG x0, _req_query
-    LDG x1, _req_query_len
+52: TLDG x0, T_req_query
+    TLDG x1, T_req_query_len
     bl _vd_flash_input
-    LDG x0, _req_body
-    LDG x1, _req_body_len
+    TLDG x0, T_req_body
+    TLDG x1, T_req_body_len
     bl _vd_flash_input
     bl _redirect_back
     mov x0, #0
@@ -268,11 +268,11 @@ FN _validation_error
     mov x1, x19
     mov x0, #SK_ERROR
     bl _session_put
-    LDG x0, _req_query
-    LDG x1, _req_query_len
+    TLDG x0, T_req_query
+    TLDG x1, T_req_query_len
     bl _vd_flash_input
-    LDG x0, _req_body
-    LDG x1, _req_body_len
+    TLDG x0, T_req_body
+    TLDG x1, T_req_body_len
     bl _vd_flash_input
     bl _redirect_back
     LEAVE
@@ -543,8 +543,8 @@ FN _redirect_back
     mov x1, x20
     bl _vd_local_path
     cbnz x0, 6f
-5:  LDG x19, _req_path
-    LDG x20, _req_path_len
+5:  TLDG x19, T_req_path
+    TLDG x20, T_req_path_len
     mov x0, x19
     mov x1, x20
     bl _vd_local_path

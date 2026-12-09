@@ -4,65 +4,138 @@
 # ============================================================================
 .include "laravel.inc"
 
-.equ RES_CAP, 0x200000              # 2 MiB body
-BSS _res_body, RES_CAP, 4
-BSS _res_hdr, 8192, 4
+.include "mem.inc"
+
+# The body is a chunk-pool run that grows by doubling (_res_grow): no cap
+# but MEMORY_ITEM_MAX / MEMORY_LIMIT, where PHP's "Allowed memory size"
+# fatal error is raised under a _mem_catch (Support/Memory). A body above
+# RES_KEEP is given back to the pool at the next _response_reset.
+.equ RES_INIT, 0x40000              # 256 KiB, allocated at the first echo
+.equ RES_KEEP, 0x200000             # 2 MiB
 .equ RES_EXTRA_CAP, 2048            # headers added with _response_header
-BSS _res_extra, RES_EXTRA_CAP, 4
 
 SECTION_DATA
 .p2align 3
-.globl _res_status, _res_len, _res_body
-_res_status:  .quad 200
-_res_len:     .quad 0
-_res_ctype:   .quad 0
-_res_loc:     .quad 0
-_res_loc_len: .quad 0
-_res_extra_len: .quad 0
 
 SECTION_CSTRING
 l_ctype_html: .asciz "text/html; charset=UTF-8"
 
 # void _response_reset()
 FN _response_reset
-    mov qword ptr [rip + _res_status], 200
-    mov qword ptr [rip + _res_len], 0
-    mov qword ptr [rip + _res_loc], 0
-    mov qword ptr [rip + _res_loc_len], 0
-    mov qword ptr [rip + _res_extra_len], 0
+    mov qword ptr fs:[T_res_status], 200
+    mov qword ptr fs:[T_res_len], 0
+    mov qword ptr fs:[T_res_loc], 0
+    mov qword ptr fs:[T_res_loc_len], 0
+    mov qword ptr fs:[T_res_extra_len], 0
     lea rax, [rip + l_ctype_html]
-    mov qword ptr [rip + _res_ctype], rax
+    mov qword ptr fs:[T_res_ctype], rax
+    TLDG rsi, T_res_cap               # a big body goes back to the pool
+    cmp rsi, RES_KEEP
+    ja 1f
     ret
+1:  TLDG rdi, T_res_buf
+    mov qword ptr fs:[T_res_buf], 0
+    mov qword ptr fs:[T_res_cap], 0
+    jmp _chunk_free
+
+# void _response_release() — the body buffer back to the pool (a worker
+# thread that exits, phase T)
+FN _response_release
+    TLDG rdi, T_res_buf
+    TLDG rsi, T_res_cap
+    mov qword ptr fs:[T_res_buf], 0
+    mov qword ptr fs:[T_res_cap], 0
+    mov qword ptr fs:[T_res_len], 0
+    test rdi, rdi
+    jz 1f
+    jmp _chunk_free
+1:  ret
+
+# bool _res_grow(need) — capacity for `need` bytes of body (copying what is
+# there); 0 when refused (outside a _mem_catch: the caller truncates)
+FN _res_grow
+    ENTER
+    mov rbx, rdi
+    TLDG r12, T_res_cap
+    cmp rbx, r12
+    jbe 8f
+    lea r13, [r12 + r12]            # max(2 cap, need, RES_INIT)
+    cmp r13, rbx
+    cmovb r13, rbx
+    mov eax, RES_INIT
+    cmp r13, rax
+    cmovb r13, rax
+    add r13, MEM_CHUNK_MASK
+    and r13, ~MEM_CHUNK_MASK
+    LDG rax, _mem_item_max
+    cmp r13, rax
+    jbe 1f
+    cmp rbx, rax                    # over the item cap: as much as allowed
+    ja 7f
+    mov r13, rax
+1:  mov rdi, r13
+    call _chunk_alloc
+    test rax, rax
+    jz 6f
+    mov r14, rax
+    mov rdi, rax
+    TLDG rsi, T_res_buf
+    TLDG rdx, T_res_len
+    call _mem_copy
+    TLDG rdi, T_res_buf
+    mov rsi, r12
+    call _chunk_free
+    mov qword ptr fs:[T_res_buf], r14
+    mov qword ptr fs:[T_res_cap], r13
+8:  mov eax, 1
+    LEAVE
+7:  mov edx, MEM_E_ITEM
+6:  mov rsi, rdx                    # the reason
+    mov rdi, rbx
+    call _mem_fail
+    xor eax, eax
+    LEAVE
 
 # void _response_status(code)
 FN _response_status
-    mov qword ptr [rip + _res_status], rdi
+    mov qword ptr fs:[T_res_status], rdi
     ret
 
 # void _response_type(cstr)
 FN _response_type
-    mov qword ptr [rip + _res_ctype], rdi
+    mov qword ptr fs:[T_res_ctype], rdi
     ret
 
 # void _response_clear() — discard body written so far
 FN _response_clear
-    mov qword ptr [rip + _res_len], 0
+    mov qword ptr fs:[T_res_len], 0
     ret
 
 # void _echo(ptr, len) — append raw bytes to the response body
 FN _echo
-    mov rax, qword ptr [rip + _res_len]
+    mov rax, qword ptr fs:[T_res_len]
     lea rcx, [rax + rsi]
-    cmp rcx, RES_CAP
-    ja 9f
-    mov qword ptr [rip + _res_len], rcx
+    cmp rcx, qword ptr fs:[T_res_cap]
+    ja 2f
+    mov qword ptr fs:[T_res_len], rcx
     mov r8, rdi
-    lea rdi, [rip + _res_body]
+    mov rdi, qword ptr fs:[T_res_buf]
     add rdi, rax
     mov rcx, rsi
     mov rsi, r8
     rep movsb
-9:  ret
+    ret
+2:  push rdi                        # grow, then append
+    push rsi
+    sub rsp, 8
+    mov rdi, rcx
+    call _res_grow
+    add rsp, 8
+    pop rsi
+    pop rdi
+    test rax, rax
+    jnz _echo
+    ret                             # refused: dropped (no catch)
 
 # void _echo_cstr(cstr)
 FN _echo_cstr
@@ -85,15 +158,41 @@ FN _echo_uint
     add rsp, 40
     ret
 
+# RES_ROOM — inside _echo_e / _echo_json: r8 = length, r9 = buffer,
+# r10 = capacity - 16. When r8 >= r10 the body grows (rdi, rsi kept), or the
+# rest is dropped (jump to \full). Clobbers rax.
+.macro RES_ROOM full
+    cmp r8, r10
+    jb .Lroom_ok_\@
+    mov qword ptr fs:[T_res_len], r8
+    push rdi
+    push rsi
+    sub rsp, 8
+    lea rdi, [r8 + rsi + 4096]
+    call _res_grow
+    add rsp, 8
+    pop rsi
+    pop rdi
+    TLDG r8, T_res_len
+    TLDG r9, T_res_buf
+    TLDG r10, T_res_cap
+    sub r10, 16
+    test rax, rax
+    jz \full
+.Lroom_ok_\@:
+.endm
+
 # void _echo_e(ptr, len) — {{ }} : htmlspecialchars(ENT_QUOTES)
 FN _echo_e
-    mov r8, qword ptr [rip + _res_len]
-    lea r9, [rip + _res_body]
-    mov r10, RES_CAP - 8
+    mov r8, qword ptr fs:[T_res_len]
+    mov r9, qword ptr fs:[T_res_buf]
+    mov r10, qword ptr fs:[T_res_cap]
+    xor eax, eax
+    sub r10, 16
+    cmovb r10, rax
 1:  test rsi, rsi
     jz 9f
-    cmp r8, r10
-    jae 9f
+    RES_ROOM 9f
     movzx eax, byte ptr [rdi]
     inc rdi
     dec rsi
@@ -126,22 +225,23 @@ FN _echo_e
     mov byte ptr [r9 + r8], al
     inc r8
     jmp 20b
-9:  mov qword ptr [rip + _res_len], r8
+9:  mov qword ptr fs:[T_res_len], r8
     ret
 
 # void _echo_json(ptr, len) — a JSON string literal, quoted and escaped
 FN _echo_json
-    mov r8, qword ptr [rip + _res_len]
-    lea r9, [rip + _res_body]
-    mov r10, RES_CAP - 16
-    cmp r8, r10
-    jae 9f
+    mov r8, qword ptr fs:[T_res_len]
+    mov r9, qword ptr fs:[T_res_buf]
+    mov r10, qword ptr fs:[T_res_cap]
+    xor eax, eax
+    sub r10, 16
+    cmovb r10, rax
+    RES_ROOM 9f
     mov byte ptr [r9 + r8], 34
     inc r8
 1:  test rsi, rsi
     jz 8f
-    cmp r8, r10
-    jae 8f
+    RES_ROOM 8f
     movzx eax, byte ptr [rdi]
     inc rdi
     dec rsi
@@ -167,9 +267,11 @@ FN _echo_json
 4:  mov byte ptr [r9 + r8], 32       # other control chars -> space
     inc r8
     jmp 1b
-8:  mov byte ptr [r9 + r8], 34
+8:  cmp r8, qword ptr fs:[T_res_cap]  # the closing quote (the 16 spare bytes)
+    jae 9f
+    mov byte ptr [r9 + r8], 34
     inc r8
-9:  mov qword ptr [rip + _res_len], r8
+9:  mov qword ptr fs:[T_res_len], r8
     ret
 
 # void _echo_json_cstr(cstr)
@@ -210,9 +312,9 @@ FN _redirect
     call _abort
     LEAVE
 1:  call _arena_dup
-    mov qword ptr [rip + _res_loc], rax
-    mov qword ptr [rip + _res_loc_len], rdx
-    mov qword ptr [rip + _res_status], r13
+    mov qword ptr fs:[T_res_loc], rax
+    mov qword ptr fs:[T_res_loc_len], rdx
+    mov qword ptr fs:[T_res_status], r13
     call _response_clear
     LSTR rdi, "<!DOCTYPE html><meta http-equiv='refresh' content='0;url="
     call _echo_cstr
@@ -253,12 +355,12 @@ FN _response_header
     inc rcx
     jmp 1b
 2:  call _str_len                           # rdi = name still
-    LDG r14, _res_extra_len
+    TLDG r14, T_res_extra_len
     lea rcx, [r14 + rax + 4]                # ": " + CRLF
     add rcx, r13
     cmp rcx, RES_EXTRA_CAP
     ja 8f
-    LA r15, _res_extra
+    TLA r15, T_res_extra
     lea rdi, [r15 + r14]
     mov rsi, rbx
     call _buf_cstr
@@ -270,7 +372,7 @@ FN _response_header
     mov word ptr [rax], 0x0a0d              # CRLF
     add rax, 2
     sub rax, r15
-    mov qword ptr [rip + _res_extra_len], rax
+    mov qword ptr fs:[T_res_extra_len], rax
     mov eax, 1
     LEAVE
 8:  xor eax, eax
@@ -316,10 +418,10 @@ FN _response_json
 FN _abort
     ENTER 64
     mov rbx, rdi
-    mov qword ptr [rip + _res_status], rbx
+    mov qword ptr fs:[T_res_status], rbx
     call _response_clear
     lea rax, [rip + l_ctype_html]
-    mov qword ptr [rip + _res_ctype], rax
+    mov qword ptr fs:[T_res_ctype], rax
     mov rdi, rsp
     LSTR rsi, "errors."
     call _buf_cstr
@@ -349,23 +451,23 @@ FN _abort
     call _status_text
     mov rdi, rax
     call _echo_cstr
-2:  mov qword ptr [rip + _res_status], rbx
+2:  mov qword ptr fs:[T_res_status], rbx
     LEAVE
 
 # void _response_send(fd)
 FN _response_send
     ENTER
     mov rbx, rdi
-    LA r12, _res_hdr
+    TLA r12, T_res_hdr
     mov rdi, r12
     LSTR rsi, "HTTP/1.1 "
     call _buf_cstr
     mov rdi, rax
-    LDG rsi, _res_status
+    TLDG rsi, T_res_status
     call _buf_uint
     mov byte ptr [rax], 32
     lea r13, [rax + 1]
-    LDG rdi, _res_status
+    TLDG rdi, T_res_status
     call _status_text
     mov rsi, rax
     mov rdi, r13
@@ -374,33 +476,33 @@ FN _response_send
     LSTR rsi, "\r\nContent-Type: "
     call _buf_cstr
     mov rdi, rax
-    LDG rsi, _res_ctype
+    TLDG rsi, T_res_ctype
     call _buf_cstr
     mov rdi, rax
     LSTR rsi, "\r\nContent-Length: "
     call _buf_cstr
     mov rdi, rax
-    LDG rsi, _res_len
+    TLDG rsi, T_res_len
     call _buf_uint
     mov rdi, rax
     LSTR rsi, "\r\n"
     call _buf_cstr
-    LDG rdx, _res_loc_len
+    TLDG rdx, T_res_loc_len
     test rdx, rdx
     jz 1f
     mov rdi, rax
     LSTR rsi, "Location: "
     call _buf_cstr
     mov rdi, rax
-    LDG rsi, _res_loc
-    LDG rdx, _res_loc_len
+    TLDG rsi, T_res_loc
+    TLDG rdx, T_res_loc_len
     call _mem_copy
     mov rdi, rax
     LSTR rsi, "\r\n"
     call _buf_cstr
 1:  mov rdi, rax
-    LA rsi, _res_extra
-    LDG rdx, _res_extra_len
+    TLA rsi, T_res_extra
+    TLDG rdx, T_res_extra_len
     call _mem_copy
     mov rdi, rax
     LSTR rsi, "X-Powered-By: Laravel/Assembly (x86_64)\r\nX-Frame-Options: SAMEORIGIN\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n"
@@ -410,12 +512,12 @@ FN _response_send
     mov rsi, r12
     mov rdi, rbx
     call _write_all
-    LDG rax, _req_is_head
+    TLDG rax, T_req_is_head
     test rax, rax
     jnz 2f
     mov rdi, rbx
-    LA rsi, _res_body
-    LDG rdx, _res_len
+    TLDG rsi, T_res_buf
+    TLDG rdx, T_res_len
     call _write_all
 2:  LEAVE
 

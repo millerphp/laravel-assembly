@@ -34,13 +34,64 @@
 
 SECTION_DATA
 .p2align 3
-.globl _expr_skip
-_expr_skip:  .quad 0
-_expr_depth: .quad 0
 
 SECTION_CSTRING
 l_x_eol:    .byte 10, 0
 l_x_scalar: .asciz "scalar"
+l_xc_inf: .asciz "inf"
+l_xc_nan: .asciz "nan"
+l_xc_m_pi: .asciz "m_pi"
+l_xc_m_e: .asciz "m_e"
+l_xc_m_sqrt2: .asciz "m_sqrt2"
+l_xc_m_pi_2: .asciz "m_pi_2"
+l_xc_m_pi_4: .asciz "m_pi_4"
+l_xc_m_1_pi: .asciz "m_1_pi"
+l_xc_m_2_pi: .asciz "m_2_pi"
+l_xc_m_ln2: .asciz "m_ln2"
+l_xc_m_ln10: .asciz "m_ln10"
+l_xc_m_log2e: .asciz "m_log2e"
+l_xc_m_log10e: .asciz "m_log10e"
+l_xc_m_sqrt1_2: .asciz "m_sqrt1_2"
+l_xc_php_float_epsilon: .asciz "php_float_epsilon"
+l_xc_php_float_max: .asciz "php_float_max"
+l_xc_php_float_min: .asciz "php_float_min"
+l_xc_php_float_dig: .asciz "php_float_dig"
+l_xc_php_int_min: .asciz "php_int_min"
+l_xc_php_int_size: .asciz "php_int_size"
+l_xc_php_round_half_up: .asciz "php_round_half_up"
+l_xc_php_round_half_down: .asciz "php_round_half_down"
+l_xc_php_round_half_even: .asciz "php_round_half_even"
+l_xc_php_round_half_odd: .asciz "php_round_half_odd"
+
+SECTION_DATA
+.p2align 3
+# float and int constants: name, type, value (names compare case-insensitively)
+l_x_consts:
+    .quad l_xc_inf, 9, 0x7ff0000000000000
+    .quad l_xc_nan, 9, 0x7ff8000000000000
+    .quad l_xc_m_pi, 9, 0x400921fb54442d18
+    .quad l_xc_m_e, 9, 0x4005bf0a8b145769
+    .quad l_xc_m_sqrt2, 9, 0x3ff6a09e667f3bcd
+    .quad l_xc_m_pi_2, 9, 0x3ff921fb54442d18
+    .quad l_xc_m_pi_4, 9, 0x3fe921fb54442d18
+    .quad l_xc_m_1_pi, 9, 0x3fd45f306dc9c883
+    .quad l_xc_m_2_pi, 9, 0x3fe45f306dc9c883
+    .quad l_xc_m_ln2, 9, 0x3fe62e42fefa39ef
+    .quad l_xc_m_ln10, 9, 0x40026bb1bbb55516
+    .quad l_xc_m_log2e, 9, 0x3ff71547652b82fe
+    .quad l_xc_m_log10e, 9, 0x3fdbcb7b1526e50e
+    .quad l_xc_m_sqrt1_2, 9, 0x3fe6a09e667f3bcd
+    .quad l_xc_php_float_epsilon, 9, 0x3cb0000000000000
+    .quad l_xc_php_float_max, 9, 0x7fefffffffffffff
+    .quad l_xc_php_float_min, 9, 0x10000000000000
+    .quad l_xc_php_float_dig, 2, 0xf
+    .quad l_xc_php_int_min, 2, 0x8000000000000000
+    .quad l_xc_php_int_size, 2, 0x8
+    .quad l_xc_php_round_half_up, 2, 0x1
+    .quad l_xc_php_round_half_down, 2, 0x2
+    .quad l_xc_php_round_half_even, 2, 0x3
+    .quad l_xc_php_round_half_odd, 2, 0x4
+    .quad 0
 
 # ---------------------------------------------------------------------------
 #  Macros
@@ -91,22 +142,22 @@ Lpk1_\@:
 .endm
 
 .macro SKIP_ON
-    mov qword ptr [rip + _expr_skip], 1
+    mov qword ptr fs:[T_expr_skip], 1
 .endm
 
 .macro SKIP_OFF
-    mov qword ptr [rip + _expr_skip], 0
+    mov qword ptr fs:[T_expr_skip], 0
 .endm
 
 # jump to \label if the skip flag is up (flags only)
 .macro IF_SKIP label
-    cmp qword ptr [rip + _expr_skip], 0
+    cmp qword ptr fs:[T_expr_skip], 0
     jne \label
 .endm
 
 # jump to \label if an error is pending (flags only)
 .macro IF_ERR label
-    cmp qword ptr [rip + _val_error], 0
+    cmp qword ptr fs:[T_val_error], 0
     jne \label
 .endm
 
@@ -215,7 +266,7 @@ FN _expr_eval
     FULL
     mov r15, rdi
     lea r14, [rdi + rsi]
-    mov rbx, qword ptr [rip + _expr_skip]
+    mov rbx, qword ptr fs:[T_expr_skip]
     SKIP_OFF
     call Lx_or
     mov r12, rax
@@ -225,7 +276,7 @@ FN _expr_eval
     cmp r15, r14
     jae 1f
     ERR "syntax error, unexpected input after expression"
-1:  mov qword ptr [rip + _expr_skip], rbx
+1:  mov qword ptr fs:[T_expr_skip], rbx
     IF_ERR 2f
     cmp r12, V_UNDEF
     je 2f
@@ -241,7 +292,7 @@ FN _expr_exec
     FULL
     mov r15, rdi
     lea r14, [rdi + rsi]
-    mov rbx, qword ptr [rip + _expr_skip]
+    mov rbx, qword ptr fs:[T_expr_skip]
     SKIP_OFF
 1:  call Lx_ws
     cmp r15, r14
@@ -262,17 +313,17 @@ FN _expr_exec
     inc r15
     jmp 1b
 3:  ERR "syntax error, expected ';'"
-9:  mov qword ptr [rip + _expr_skip], rbx
+9:  mov qword ptr fs:[T_expr_skip], rbx
     FULLEPI
 
 # void _expr_assign(lv_ptr, lv_len, t, a, b)
 FN _expr_assign
     FULL
-    mov rbx, qword ptr [rip + _expr_skip]
+    mov rbx, qword ptr fs:[T_expr_skip]
     SKIP_OFF
     add rsi, rdi
     call Lx_store_lv
-    mov qword ptr [rip + _expr_skip], rbx
+    mov qword ptr fs:[T_expr_skip], rbx
     FULLEPI
 
 # ===========================================================================
@@ -505,8 +556,8 @@ Lx_readvar:
 # or — the top level; also guards the recursion depth
 Lx_or:
     PRO
-    inc qword ptr [rip + _expr_depth]
-    cmp qword ptr [rip + _expr_depth], MAX_DEPTH
+    inc qword ptr fs:[T_expr_depth]
+    cmp qword ptr fs:[T_expr_depth], MAX_DEPTH
     ja 8f
     lea rdi, [rip + Lx_xor]
     mov esi, 1
@@ -515,7 +566,7 @@ Lx_or:
     jmp 9f
 8:  ERR "expression nested too deeply"
     NULL3
-9:  dec qword ptr [rip + _expr_depth]
+9:  dec qword ptr fs:[T_expr_depth]
     EPI
 
 Lx_xor:
@@ -754,8 +805,8 @@ Lx_bin:
 # unary ! - + @ and casts; operand binds tighter than * / %, looser than **
 Lx_unary:
     PRO
-    inc qword ptr [rip + _expr_depth]
-    cmp qword ptr [rip + _expr_depth], MAX_DEPTH
+    inc qword ptr fs:[T_expr_depth]
+    cmp qword ptr fs:[T_expr_depth], MAX_DEPTH
     ja Lu_deep
     call Lx_ws
     PEEK r8d, 0
@@ -793,21 +844,21 @@ Lu_neg:
     inc r15
     call Lx_unary
     IF_SKIP Lu_null
-    RES2B
-    mov edi, V_INT
-    xor esi, esi
-    xor edx, edx
-    call _val_sub
+    RES2ARG
+    mov ecx, V_INT                  # PHP compiles -x as x * -1
+    mov r8, -1
+    xor r9d, r9d
+    call _val_mul
     jmp Lu_out
 Lu_pos:
     inc r15
     call Lx_unary
     IF_SKIP Lu_null
-    RES2B
-    mov edi, V_INT
-    xor esi, esi
-    xor edx, edx
-    call _val_add
+    RES2ARG
+    mov ecx, V_INT                  # and +x as x * 1
+    mov r8d, 1
+    xor r9d, r9d
+    call _val_mul
     jmp Lu_out
 Lu_at:
     inc r15
@@ -831,6 +882,13 @@ Lu_paren:
     test rax, rax
     jnz Lu_cast
     IEQ_R12 "integer"
+    test rax, rax
+    jnz Lu_cast
+    mov qword ptr [rbp + X22], 6
+    IEQ_R12 "float"
+    test rax, rax
+    jnz Lu_cast
+    IEQ_R12 "double"
     test rax, rax
     jnz Lu_cast
     mov qword ptr [rbp + X22], 2
@@ -861,10 +919,17 @@ Lu_cast:
     IF_SKIP Lu_null
     RES2ARG
     cmp qword ptr [rbp + X22], 1
-    jne 1f
+    jne 6f
     call _val_to_int
     mov rdx, rax
     mov eax, V_INT
+    xor ecx, ecx
+    jmp Lu_out
+6:  cmp qword ptr [rbp + X22], 6
+    jne 1f
+    call _val_to_float
+    mov rdx, rax
+    mov eax, V_FLOAT
     xor ecx, ecx
     jmp Lu_out
 1:  cmp qword ptr [rbp + X22], 2
@@ -892,7 +957,7 @@ Lu_deep:
 Lu_null:
     NULL3
 Lu_out:
-    dec qword ptr [rip + _expr_depth]
+    dec qword ptr fs:[T_expr_depth]
     EPI
 
 # a ** b — right-associative, binds tighter than unary minus on its left
@@ -1022,7 +1087,13 @@ Lx_primary:
     lea r9d, [r8 - 48]
     cmp r9d, 9
     jbe Lp_num
-    cmp r8d, 39                     # '
+    cmp r8d, 46                     # .5
+    jne 1f
+    PEEK r9d, 1
+    sub r9d, 48
+    cmp r9d, 9
+    jbe Lp_num
+1:  cmp r8d, 39                     # '
     je Lp_sq
     cmp r8d, 34                     # "
     je Lp_dq
@@ -1276,6 +1347,8 @@ Lx_incdec:
     EPI
 3:  cmp rdi, V_INT
     je 5f
+    cmp rdi, V_FLOAT
+    je 5f
     cmp rdi, V_STR
     jne 7f
     mov rbx, rdi
@@ -1312,7 +1385,7 @@ Lx_probe:
     PRO
     mov rbx, r15
     mov r13, r15                    # lvalue end (until the chain is read)
-    mov r12, qword ptr [rip + _expr_skip]
+    mov r12, qword ptr fs:[T_expr_skip]
     SKIP_ON
 1:  call Lx_ws
     PEEK r8d, 0
@@ -1409,7 +1482,7 @@ Lx_probe:
 8:  mov r15, rbx
     xor eax, eax
     mov rdx, r13
-9:  mov qword ptr [rip + _expr_skip], r12
+9:  mov qword ptr fs:[T_expr_skip], r12
     EPI
 
 # (t,a,b) Lx_eval_span(start, end) — evaluate a source range (cursor kept)
@@ -1593,12 +1666,21 @@ Lx_vivify:
 9:  pop rbx
     ret
 
-# integer literal: decimal, 0x hex, 0b binary, 0o / leading-0 octal, '_'
-#   rbx = value, r12 = base
+# number literal: decimal, 0x hex, 0b binary, 0o / leading-0 octal, '_'
+# separators; floats 1.5 .5 1. 1e3 1_000.5 1E-3; an integer literal past
+# int64 is a float (decimal: strtod; others: accumulated as a double)
+#   rbx value, r12 base, r13 start; X22 int64 overflow, X23 the value as a
+#   double (bits), X24 leading-0 octal (may still be a float), X25 ... with
+#   an 8 or 9 in it
 Lx_num:
     PRO
+    mov r13, r15
     xor ebx, ebx
     mov r12d, 10
+    mov qword ptr [rbp + X22], 0
+    mov qword ptr [rbp + X23], 0
+    mov qword ptr [rbp + X24], 0
+    mov qword ptr [rbp + X25], 0
     PEEK r8d, 0
     cmp r8d, 48
     jne 2f
@@ -1624,6 +1706,7 @@ Lx_num:
     cmp r10d, 9
     ja 2f
     mov r12d, 8
+    mov qword ptr [rbp + X24], 1
 2:  PEEK r8d, 0
     cmp r8d, 95                     # _
     jne 3f
@@ -1640,19 +1723,152 @@ Lx_num:
     cmp r9d, 35
     ja 5f
 4:  cmp r9, r12
+    jb 41f
+    cmp qword ptr [rbp + X24], 0    # 08 / 09: only valid before . or e
+    je 5f
+    cmp r9d, 10
     jae 5f
-    imul rbx, r12
-    add rbx, r9
+    mov qword ptr [rbp + X25], 1
     inc r15
     jmp 2b
-5:  cmp r8d, 46                     # 1.5 — there are no floats
-    jne 6f
+41: mov rax, rbx                    # value * base + digit, unsigned
+    mul r12
+    add rax, r9
+    adc rdx, 0
+    test rdx, rdx
+    jnz 43f
+    test rax, rax
+    jns 42f                         # still below 2^63
+43: mov qword ptr [rbp + X22], 1
+42: mov rbx, rax
+    cvtsi2sd xmm1, r12              # double = double * base + digit
+    movq xmm0, qword ptr [rbp + X23]
+    mulsd xmm0, xmm1
+    cvtsi2sd xmm1, r9
+    addsd xmm0, xmm1
+    movq qword ptr [rbp + X23], xmm0
+    inc r15
+    jmp 2b
+5:  cmp r12, 10                     # . or e: a float (decimal / leading 0)
+    je 51f
+    cmp qword ptr [rbp + X24], 0
+    je 7f
+51: PEEK r8d, 0
+    cmp r8d, 46                     # .
+    jne 54f
     PEEK r9d, 1
-    sub r9d, 48
+    lea r10d, [r9 - 48]
+    cmp r10d, 9
+    jbe 52f
+    cmp r9d, 46                     # "1." — unless a name, string or
+    je 7f                           # variable follows (concatenation)
+    cmp r9d, 36
+    je 7f
+    cmp r9d, 39
+    je 7f
+    cmp r9d, 34
+    je 7f
+    cmp r9d, 95
+    je 7f
+    mov r10d, r9d
+    or r10d, 0x20
+    cmp r10d, 101                   # "1.e3" is a float
+    jne 521f
+    PEEK eax, 2
+    cmp eax, 43
+    je 522f
+    cmp eax, 45
+    jne 523f
+522: PEEK eax, 3
+523: sub eax, 48
+    cmp eax, 9
+    jbe 52f
+521: sub r10d, 97
+    cmp r10d, 25
+    jbe 7f
+    cmp r9d, 127
+    ja 7f
+52: inc r15
+53: PEEK r8d, 0                     # fraction digits
+    cmp r8d, 95
+    je 531f
+    lea r9d, [r8 - 48]
     cmp r9d, 9
-    ja 6f
-    ERR "floating point numbers are not supported"
-6:  mov eax, V_INT
+    ja 54f
+531: inc r15
+    jmp 53b
+54: or r8d, 0x20                    # exponent
+    cmp r8d, 101
+    jne 56f
+    PEEK r9d, 1
+    mov ecx, 1
+    cmp r9d, 43
+    je 541f
+    cmp r9d, 45
+    jne 542f
+541: PEEK r9d, 2
+    mov ecx, 2
+542: sub r9d, 48
+    cmp r9d, 9
+    ja 56f
+    add r15, rcx
+55: PEEK r8d, 0
+    cmp r8d, 95
+    je 551f
+    lea r9d, [r8 - 48]
+    cmp r9d, 9
+    ja 56f
+551: inc r15
+    jmp 55b
+56: mov r10, r13                    # a '.' or 'e' in the token: a float
+57: cmp r10, r15
+    jae 7f
+    movzx eax, byte ptr [r10]
+    inc r10
+    cmp eax, 46
+    je 60f
+    or eax, 0x20
+    cmp eax, 101
+    je 60f
+    jmp 57b
+60: mov rdi, r15                    # strtod on the digits without '_'
+    sub rdi, r13
+    inc rdi
+    call _arena_alloc
+    test rax, rax
+    jz 8f
+    mov r9, rax
+    mov r10, r13
+61: cmp r10, r15
+    jae 62f
+    movzx ecx, byte ptr [r10]
+    inc r10
+    cmp ecx, 95
+    je 61b
+    mov byte ptr [r9], cl
+    inc r9
+    jmp 61b
+62: mov rdi, rax
+    mov rsi, r9
+    sub rsi, rax
+    call _flt_strtod
+    mov rdx, rax
+    mov eax, V_FLOAT
+    xor ecx, ecx
+    EPI
+7:  cmp qword ptr [rbp + X25], 0    # octal with a stray 8 / 9
+    je 71f
+    ERR "Invalid numeric literal"
+    jmp 8f
+71: cmp qword ptr [rbp + X22], 0
+    je 8f
+    cmp r12, 10
+    je 60b
+    mov eax, V_FLOAT                # past int64 in hex / octal / binary
+    mov rdx, qword ptr [rbp + X23]
+    xor ecx, ecx
+    EPI
+8:  mov eax, V_INT
     mov rdx, rbx
     xor ecx, ecx
     EPI
@@ -2281,7 +2497,22 @@ Lx_namex:
     IEQ_RBX "str_pad_both"
     test rax, rax
     jnz 71f
-    ERR "Undefined constant"
+    LA r13, l_x_consts
+72: mov rdx, qword ptr [r13]
+    test rdx, rdx
+    jz 73f
+    mov rdi, rbx
+    mov rsi, r12
+    call Lx_ieq
+    test rax, rax
+    jnz 74f
+    add r13, 24
+    jmp 72b
+74: mov rax, qword ptr [r13 + 8]
+    mov rdx, qword ptr [r13 + 16]
+    xor ecx, ecx
+    EPI
+73: ERR "Undefined constant"
     jmp Ln_null
 71: mov rdx, r13
 Ln_int:
@@ -2665,6 +2896,12 @@ Lo_cmp:
     xor ecx, ecx
     pop rbp
     ret
+# leaf: (rdi, rsi, rdx) <-> (rcx, r8, r9)
+Lo_swap:
+    xchg rdi, rcx
+    xchg rsi, r8
+    xchg rdx, r9
+    ret
 Lo_lt:
     push rbp
     call _val_compare
@@ -2679,18 +2916,20 @@ Lo_le:
     setle al
     movzx eax, al
     jmp Lo_bool
-Lo_gt:
+Lo_gt:                              # a > b is b < a (PHP swaps the operands)
     push rbp
+    call Lo_swap
     call _val_compare
     cmp eax, 0
-    setg al
+    setl al
     movzx eax, al
     jmp Lo_bool
 Lo_ge:
     push rbp
+    call Lo_swap
     call _val_compare
     cmp eax, 0
-    setge al
+    setle al
     movzx eax, al
 Lo_bool:
     test rax, rax

@@ -15,6 +15,8 @@
 //  replace the `enter`/`leave` instructions, which must not be used.
 // ============================================================================
 .intel_syntax noprefix
+// Lets shared includes (thread.inc) pick their x86-64 branch.
+.equ ARCH_X86_64, 1
 
 // Load the address of a symbol (RIP-relative).
 .macro LA reg, sym

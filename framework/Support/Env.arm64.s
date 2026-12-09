@@ -4,30 +4,50 @@
 // ============================================================================
 .include "laravel.inc"
 
-.equ ENV_CAP, 16384
-BSS _env_buf, ENV_CAP, 4
-
 SECTION_DATA
 .p2align 3
+_env_buf: .quad 0                   // the .env text (its own mapping), or 0
 _env_len: .quad 0
 
-// void _env_load()
+// void _env_load() — the whole .env into a private mapping of its own size
+// (no cap; it runs before the memory manager is configured, which reads
+// MEMORY_LIMIT from here, so it cannot use the arena or the heap)
 FN _env_load
     ENTER
     LSTR x0, ".env"
-    bl _file_read
-    cbz x0, 9f
-    mov x2, #ENV_CAP - 1
-    cmp x1, x2
-    csel x2, x1, x2, lo
-    mov x19, x2
-    mov x1, x0
-    LA x0, _env_buf
-    bl _mem_copy
-    strb wzr, [x0]
-    STG x19, _env_len, x9
-9:  bl _arena_reset
-    LEAVE
+    mov x1, #0                      // O_RDONLY
+    bl _open
+    sxtw x19, w0
+    tbnz x19, #63, 9f
+    mov x0, x19
+    bl _fstat_size
+    mov x20, x0
+    cmp x20, #0
+    b.le 8f
+    mov x0, #0
+    add x1, x20, #1
+    mov x2, #(PROT_READ | PROT_WRITE)
+    mov x3, #(MAP_PRIVATE | MAP_ANON)
+    bl _sys_mmap
+    tbnz x0, #63, 8f
+    mov x21, x0
+    mov x22, #0
+1:  cmp x22, x20
+    b.hs 2f
+    mov x0, x19
+    add x1, x21, x22
+    sub x2, x20, x22
+    bl _read
+    cmp x0, #0
+    b.le 2f
+    add x22, x22, x0
+    b 1b
+2:  strb wzr, [x21, x22]
+    STG x21, _env_buf, x9
+    STG x22, _env_len, x9
+8:  mov x0, x19
+    bl _close
+9:  LEAVE
 
 // (ptr, len) _env(key_cstr) — ptr = 0 when undefined
 FN _env
@@ -40,7 +60,7 @@ FN _env
     mov x1, x0
     mov x0, x20
     LEAVE
-1:  LA x20, _env_buf                // cursor
+1:  LDG x20, _env_buf               // cursor
     LDG x21, _env_len
     add x21, x20, x21               // end
 2:  cmp x20, x21

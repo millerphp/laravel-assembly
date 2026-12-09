@@ -1,0 +1,8 @@
+{{-- Phase M: a page of about 9 MB (more than the old 8 MiB arena / 2 MiB body) built from 12 MB of strings; the golden is its md5 --}}
+@php
+    $all = str_repeat(str_repeat('A', 300000) . str_repeat('B', 300000), 20);
+@endphp
+<p>{{ strlen($all) }} {{ substr($all, 5999990, 20) }}</p>
+@for ($i = 0; $i < 90000; $i++)
+<li>{{ $i }} {{ str_repeat('abcdefgh', 10) }}</li>
+@endfor

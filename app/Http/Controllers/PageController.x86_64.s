@@ -38,8 +38,8 @@ FN _PageController_spoof
     call _response_type
     LSTR rdi, "Method: "
     call _echo_cstr
-    LDG rdi, _req_method
-    LDG rsi, _req_method_len
+    TLDG rdi, T_req_method
+    TLDG rsi, T_req_method_len
     call _echo
     LSTR rdi, "\n"
     call _echo_cstr

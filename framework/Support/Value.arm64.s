@@ -18,11 +18,7 @@
 
 SECTION_DATA
 .p2align 3
-.globl _val_error
-_val_error: .quad 0
 
-BSS _val_trash, TRASH_SIZE, 4
-BSS _val_jstate, 32, 3
 
 SECTION_CSTRING
 l_v_empty:   .asciz ""
@@ -33,8 +29,6 @@ l_v_true:    .asciz "true"
 l_v_false:   .asciz "false"
 l_v_e_oom:   .asciz "Out of memory (request arena exhausted)"
 l_v_e_unsup: .asciz "Unsupported operand types"
-l_v_e_ovf:   .asciz "Integer overflow (floats are not supported)"
-l_v_e_float: .asciz "Non-integer result (floats are not supported)"
 l_v_e_div0:  .asciz "Division by zero"
 l_v_e_mod0:  .asciz "Modulo by zero"
 l_v_e_count: .asciz "count(): Argument #1 ($value) must be of type Countable|array"
@@ -49,9 +43,9 @@ l_v_e_key:   .asciz "Illegal offset type"
 
 // void _val_set_error(msg_cstr) — first error wins
 FN _val_set_error
-    LDG x9, _val_error
+    TLDG x9, T_val_error
     cbnz x9, 1f
-    STG x0, _val_error, x10
+    TSTG x0, T_val_error, x10
 1:  ret
 
 // ptr val_alloc(size) — arena allocation; never 0 (sets the error instead)
@@ -62,79 +56,13 @@ val_alloc:
     cbnz x0, 1f
     LA x0, l_v_e_oom
     bl _val_set_error
-    LA x0, _val_trash
+    TLA x0, T_val_trash
 1:  ldp x29, x30, [sp], #16
     ret
 
 // ============================================================================
 //  Numbers <-> strings
 // ============================================================================
-
-// (value, ndigits, end, overflow) val_scan_int(ptr, len) — leaf
-//   Parses the [ws][+-]digits prefix; the value saturates on overflow.
-val_scan_int:
-    mov x2, #0
-1:  cmp x2, x1
-    b.hs 3f
-    ldrb w9, [x0, x2]
-    cmp w9, #32
-    b.eq 2f
-    sub w10, w9, #9                 // \t \n \v \f \r
-    cmp w10, #4
-    b.hi 3f
-2:  add x2, x2, #1
-    b 1b
-3:  mov x11, #0                     // negative?
-    cmp x2, x1
-    b.hs 5f
-    ldrb w9, [x0, x2]
-    cmp w9, #45                     // '-'
-    b.ne 4f
-    mov x11, #1
-    add x2, x2, #1
-    b 5f
-4:  cmp w9, #43                     // '+'
-    b.ne 5f
-    add x2, x2, #1
-5:  mov x12, #0                     // magnitude
-    mov x13, #0                     // digits
-    mov x3, #0                      // overflow
-    mov x14, #10
-6:  cmp x2, x1
-    b.hs 8f
-    ldrb w9, [x0, x2]
-    sub w9, w9, #48
-    cmp w9, #9
-    b.hi 8f
-    add x13, x13, #1
-    add x2, x2, #1
-    cbnz x3, 6b
-    umulh x15, x12, x14
-    cbnz x15, 7f
-    mul x12, x12, x14
-    adds x12, x12, x9
-    b.cs 7f
-    b 6b
-7:  mov x3, #1
-    b 6b
-8:  mov x15, #1
-    lsl x15, x15, #63               // 2^63
-    cbnz x3, 10f
-    cbz x11, 9f
-    cmp x12, x15
-    b.hi 10f
-    neg x0, x12
-    b 11f
-9:  cmp x12, x15
-    b.hs 10f
-    mov x0, x12
-    b 11f
-10: mov x3, #1
-    cmp x11, #0
-    sub x0, x15, #1                 // INT64_MAX
-    csel x0, x15, x0, ne            // INT64_MIN when negative
-11: mov x1, x13
-    ret
 
 // (ok, value) val_canon_int(ptr, len) — leaf
 //   A canonical decimal integer as PHP array keys use it: "7", "-7", "0";
@@ -215,38 +143,12 @@ val_int_str:
     ldp x29, x30, [sp], #32
     ret
 
-// (ok, int) _val_is_numeric(ptr, len) — PHP 8 numeric string, integers only:
-//   [ws][+-]digits[ws]
+// (type, value, info) _val_is_numeric(ptr, len) — a PHP 8 numeric string:
+//   type 0 (not numeric), V_INT (value = int) or V_FLOAT (value = bits);
+//   info as _num_scan (Float.<arch>.s), trailing data never allowed
 FN _val_is_numeric
-    stp x29, x30, [sp, #-48]!
-    mov x29, sp
-    stp x19, x20, [sp, #16]
-    str x21, [sp, #32]
-    mov x19, x0
-    mov x20, x1
-    bl val_scan_int
-    cbz x1, 9f
-    cbnz x3, 9f
-    mov x21, x0
-1:  cmp x2, x20
-    b.hs 2f
-    ldrb w9, [x19, x2]
-    cmp w9, #32
-    b.eq 3f
-    sub w10, w9, #9
-    cmp w10, #4
-    b.hi 9f
-3:  add x2, x2, #1
-    b 1b
-2:  mov x0, #1
-    mov x1, x21
-    b 4f
-9:  mov x0, #0
-    mov x1, #0
-4:  ldr x21, [sp, #32]
-    ldp x19, x20, [sp, #16]
-    ldp x29, x30, [sp], #48
-    ret
+    mov x2, #0
+    b _num_scan
 
 // ============================================================================
 //  Conversions
@@ -256,6 +158,8 @@ FN _val_is_numeric
 FN _val_to_int
     cmp x0, #V_INT
     b.eq 1f
+    cmp x0, #V_FLOAT
+    b.eq 6f
     cmp x0, #V_BOOL
     b.eq 1f
     cmp x0, #V_STR
@@ -272,9 +176,24 @@ FN _val_to_int
     ret
 1:  mov x0, x1
     ret
-2:  mov x0, x1
+2:  stp x29, x30, [sp, #-16]!       // leading-numeric prefix, 0 if none
+    mov x29, sp
+    mov x0, x1
     mov x1, x2
-    b val_scan_int                  // leading-integer prefix, 0 if none
+    mov x2, #1
+    bl _num_scan
+    cmp x0, #V_FLOAT
+    b.ne 7f
+    mov x0, x1
+    bl _flt_to_int_cap              // saturating, like strtol
+    ldp x29, x30, [sp], #16
+    ret
+7:  cmp x0, #0
+    csel x0, xzr, x1, eq
+    ldp x29, x30, [sp], #16
+    ret
+6:  mov x0, x1
+    b _flt_to_int
 3:  ldr x9, [x1, #ARR_FLAGS]
     tbnz x9, #0, 5f
     ldr x9, [x1, #ARR_COUNT]
@@ -290,6 +209,13 @@ FN _val_to_int
 FN _val_truthy
     cmp x0, #V_BOOL
     b.eq 1f
+    cmp x0, #V_FLOAT                // 0.0 and -0.0 are false, NAN is true
+    b.ne 0f
+    lsl x9, x1, #1
+    cmp x9, #0
+    cset x0, ne
+    ret
+0:
     cmp x0, #V_INT
     b.eq 2f
     cmp x0, #V_STR
@@ -342,9 +268,13 @@ FN _val_to_str
     b.eq 3f
     cmp x0, #V_ARRAY
     b.eq 4f
+    cmp x0, #V_FLOAT
+    b.eq 6f
     cmp x0, #V_OBJECT
     b.ne 9f
     b _obj_to_str
+6:  mov x0, x1                      // precision 14
+    b _flt_to_str
 9:  LA x0, l_v_empty                // null, false, tables, rows
     mov x1, #0
     ret
@@ -368,6 +298,46 @@ FN _val_to_str
     bl _val_set_error
     ldp x29, x30, [sp], #16
     b 9b
+
+// bits _val_to_float(t, a, b) — the (float) cast, zval_get_double: strings
+//   take their leading number (zend_strtod), 0 when there is none
+FN _val_to_float
+    cmp x0, #V_FLOAT
+    b.eq 1f
+    cmp x0, #V_STR
+    b.eq 2f
+    cmp x0, #V_HTML
+    b.eq 2f
+    cmp x0, #V_ARRAY
+    b.ne 3f
+    ldr x9, [x1, #ARR_FLAGS]        // stdClass -> 1, arrays -> count != 0
+    tbnz x9, #0, 4f
+    ldr x9, [x1, #ARR_COUNT]
+    cmp x9, #0
+    cset x1, ne
+    b 5f
+3:  cmp x0, #V_INT
+    b.eq 5f
+    cmp x0, #V_BOOL
+    b.eq 5f
+    sub x9, x0, #V_TABLE            // tables, rows, objects -> 1
+    cmp x9, #(V_OBJECT - V_TABLE)
+    b.ls 4f
+    mov x0, #0                      // null, undef
+    ret
+4:  mov x1, #1
+5:  scvtf d0, x1
+    fmov x0, d0
+    ret
+1:  mov x0, x1
+    ret
+2:  stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    mov x0, x1
+    mov x1, x2
+    bl _flt_strtod
+    ldp x29, x30, [sp], #16
+    ret
 
 // int _val_count(t, a, b)
 FN _val_count
@@ -442,6 +412,10 @@ FN _val_compare
     b.eq 30f
     cmp x22, #V_BOOL
     b.eq 30f
+    cmp x19, #V_FLOAT
+    b.eq 100f
+    cmp x22, #V_FLOAT
+    b.eq 100f
     cmp x19, #V_INT
     b.ne 1f
     cmp x22, #V_INT
@@ -507,8 +481,13 @@ FN _val_compare
     mov x1, x24
     bl _val_is_numeric
     cbz x0, 51f
+    cmp x0, #V_FLOAT
+    b.eq 52f
     mov x23, x1
     b 40b
+52: scvtf d0, x20
+    fmov d1, x1
+    b 110f
 51: mov x0, x20
     bl val_int_str
     mov x2, x23
@@ -520,8 +499,13 @@ FN _val_compare
     mov x1, x21
     bl _val_is_numeric
     cbz x0, 61f
+    cmp x0, #V_FLOAT
+    b.eq 62f
     mov x20, x1
     b 40b
+62: fmov d0, x1
+    scvtf d1, x23
+    b 110f
 61: mov x0, x23
     bl val_int_str
     mov x2, x0
@@ -535,19 +519,132 @@ FN _val_compare
     mov x1, x21
     bl _val_is_numeric
     cbz x0, 71f
-    mov x25, x1
+    mov x25, x0                     // type, value, overflow (-1/0/1)
+    mov x26, x1
+    ubfx x9, x2, #1, #1
+    ubfx x10, x2, #2, #1
+    sub x27, x9, x10
     mov x0, x23
     mov x1, x24
     bl _val_is_numeric
     cbz x0, 71f
-    mov x20, x25
+    mov x28, x0
+    ubfx x9, x2, #1, #1
+    ubfx x10, x2, #2, #1
+    sub x9, x9, x10                 // overflow 2
+    cbz x27, 72f                    // both overflowed the same way, and
+    cmp x27, x9                     // equal as doubles: compare the digits
+    b.ne 72f
+    fmov d0, x26
+    fmov d1, x1
+    fsub d2, d0, d1
+    fcmp d2, #0.0
+    b.eq 71f
+72: cmp x25, #V_FLOAT
+    b.eq 73f
+    cmp x28, #V_FLOAT
+    b.eq 74f
+    mov x20, x26                    // two ints
     mov x23, x1
     b 40b
+74: cbz x9, 75f                     // int <=> float
+    neg x0, x9
+    b 99f
+75: scvtf d0, x26
+    fmov d1, x1
+    b 78f
+73: fmov d0, x26
+    cmp x28, #V_FLOAT
+    b.eq 76f
+    cbz x27, 77f                    // float <=> int
+    mov x0, x27
+    b 99f
+77: scvtf d1, x1
+    b 78f
+76: fmov d1, x1                     // float <=> float
+    fcmp d0, d1
+    b.ne 78f
+    fabs d2, d0                     // the same infinity: compare the digits
+    fmov x9, d2
+    mov x10, #0x7ff0000000000000
+    cmp x9, x10
+    b.eq 71f
+78: fsub d0, d0, d1                 // ZEND_NORMALIZE_BOOL(d1 - d2)
+    fcmp d0, #0.0
+    cset x9, gt
+    cset x10, mi
+    sub x0, x9, x10
+    b 99f
 71: mov x0, x20
     mov x1, x21
     mov x2, x23
     mov x3, x24
     bl val_strcmp
+    b 99f
+// float <=> int / float / string (and the reverse): as doubles, NAN gives 1
+100: cmp x19, #V_FLOAT
+    b.ne 105f
+    fmov d0, x20
+    cmp x22, #V_FLOAT
+    b.ne 101f
+    fmov d1, x23
+    b 110f
+101: cmp x22, #V_INT
+    b.ne 102f
+    scvtf d1, x23
+    b 110f
+102: cmp x22, #V_STR
+    b.ne 90f
+    fcmp d0, d0
+    b.vs 111f
+    mov x0, x23
+    mov x1, x24
+    bl _val_is_numeric
+    cbz x0, 104f
+    fmov d1, x1
+    cmp x0, #V_FLOAT
+    b.eq 103f
+    scvtf d1, x1
+103: fmov d0, x20
+    b 110f
+104: mov x0, x20                    // non-numeric: as strings
+    bl _flt_to_str
+    mov x2, x23
+    mov x3, x24
+    bl val_strcmp
+    b 99f
+105: fmov d1, x23                   // x <=> float
+    cmp x19, #V_INT
+    b.ne 106f
+    scvtf d0, x20
+    b 110f
+106: cmp x19, #V_STR
+    b.ne 90f
+    fcmp d1, d1
+    b.vs 111f
+    mov x0, x20
+    mov x1, x21
+    bl _val_is_numeric
+    cbz x0, 108f
+    fmov d0, x1
+    cmp x0, #V_FLOAT
+    b.eq 107f
+    scvtf d0, x1
+107: fmov d1, x23
+    b 110f
+108: mov x0, x23
+    bl _flt_to_str
+    mov x2, x0
+    mov x3, x1
+    mov x0, x20
+    mov x1, x21
+    bl val_strcmp
+    b 99f
+110: fcmp d0, d1                    // ZEND_THREEWAY_COMPARE
+    cset x0, ne
+    cneg x0, x0, mi
+    b 99f
+111: mov x0, #1
     b 99f
 // array <=> array: count first, then op1's keys looked up in op2
 80: cmp x20, x23
@@ -592,7 +689,25 @@ FN _val_compare
 89: mov x0, #0
     b 99f
 // everything else. An object compared with an int is converted to 1.
-90: cmp x22, #V_INT
+90: cmp x22, #V_FLOAT                // an object compared with a float is 1.0
+    b.ne 94f
+    mov x0, x19
+    mov x1, x20
+    bl val_is_obj
+    cbz x0, 93f
+    fmov d0, #1.0
+    fmov d1, x23
+    b 110b
+94: cmp x19, #V_FLOAT
+    b.ne 95f
+    mov x0, x22
+    mov x1, x23
+    bl val_is_obj
+    cbz x0, 93f
+    fmov d0, x20
+    fmov d1, #1.0
+    b 110b
+95: cmp x22, #V_INT
     b.ne 92f
     mov x0, x19
     mov x1, x20
@@ -623,8 +738,9 @@ FN _val_compare
 
 // bool val_is_obj(t, a) — leaf; stdClass, tables, rows, builtin objects
 val_is_obj:
-    cmp x0, #V_TABLE
-    b.ge 1f
+    sub x9, x0, #V_TABLE
+    cmp x9, #(V_OBJECT - V_TABLE)
+    b.ls 1f
     cmp x0, #V_ARRAY
     b.ne 2f
     ldr x9, [x1, #ARR_FLAGS]
@@ -661,7 +777,14 @@ FN _val_strict_eq
     cmp x19, x22
     b.ne 8f
     cbz x19, 9f
-    cmp x19, #V_STR
+    cmp x19, #V_FLOAT               // NAN !== NAN, 0.0 === -0.0
+    b.ne 2f
+    fmov d0, x20
+    fmov d1, x23
+    fcmp d0, d1
+    cset x0, eq
+    b 99f
+2:  cmp x19, #V_STR
     b.eq 3f
     cmp x19, #V_ARRAY
     b.eq 4f
@@ -721,10 +844,14 @@ FN _val_strict_eq
 //  Arithmetic
 // ============================================================================
 
-// (int, ok) val_num(t, a, b) — an arithmetic operand as PHP 8 converts it
+// (type, value, ok) val_num(t, a, b) — an arithmetic operand as PHP 8
+//   converts it: V_INT or V_FLOAT; leading-numeric strings ("12abc") count
+//   (PHP warns), other strings, arrays and objects do not
 val_num:
     cmp x0, #V_INT
     b.eq 1f
+    cmp x0, #V_FLOAT
+    b.eq 4f
     cmp x0, #V_BOOL
     b.eq 1f
     cmp x0, #V_NULL
@@ -735,23 +862,68 @@ val_num:
     b.eq 3f
     cmp x0, #V_HTML
     b.eq 3f
-    mov x0, #0
+    mov x2, #0
+    ret
+1:  mov x0, #V_INT
+    mov x2, #1
+    ret
+2:  mov x0, #V_INT
     mov x1, #0
+    mov x2, #1
     ret
-1:  mov x0, x1
-    mov x1, #1
-    ret
-2:  mov x0, #0
-    mov x1, #1
+4:  mov x2, #1
     ret
 3:  stp x29, x30, [sp, #-16]!
     mov x29, sp
     mov x0, x1
     mov x1, x2
-    bl val_scan_int
-    cmp x1, #0                      // ok = has digits and fits in int64
-    ccmp x3, #0, #0, ne
-    cset x1, eq
+    mov x2, #1
+    bl _num_scan
+    cmp x0, #0
+    cset x2, ne
+    ldp x29, x30, [sp], #16
+    ret
+
+// (int, ok) val_mod_int(t, a, b) — a % operand: floats wrap like (int),
+//   numeric strings holding a float saturate
+val_mod_int:
+    cmp x0, #V_FLOAT
+    b.eq 1f
+    cmp x0, #V_STR
+    b.eq 2f
+    cmp x0, #V_HTML
+    b.eq 2f
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    bl val_num
+    mov x0, x1
+    mov x1, x2
+    ldp x29, x30, [sp], #16
+    ret
+1:  stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    mov x0, x1
+    bl _flt_to_int
+    mov x1, #1
+    ldp x29, x30, [sp], #16
+    ret
+2:  stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    mov x0, x1
+    mov x1, x2
+    mov x2, #1
+    bl _num_scan
+    cbz x0, 3f
+    cmp x0, #V_FLOAT
+    b.ne 4f
+    mov x0, x1
+    bl _flt_to_int_cap
+    mov x1, x0
+4:  mov x0, x1
+    mov x1, #1
+    ldp x29, x30, [sp], #16
+    ret
+3:  mov x1, #0
     ldp x29, x30, [sp], #16
     ret
 
@@ -774,7 +946,9 @@ FN _val_pow
     mov x6, #5
     b val_arith
 
-// (t,a,b) val_arith(t1,a1,b1, t2,a2,b2, op)
+// (t,a,b) val_arith(t1,a1,b1, t2,a2,b2, op) — PHP 8 arithmetic: int op int
+//   stays an int unless it overflows (then the double operation), / gives an
+//   int only when exact, % works on ints, anything with a float is a float
 val_arith:
     ENTER
     mov x19, x0
@@ -794,73 +968,174 @@ val_arith:
     orr x9, x9, x10
     tbnz x9, #0, 80f
     b 70f
-1:  mov x0, x19
+1:  cmp x25, #4
+    b.eq 40f
+    mov x0, x19
     mov x1, x20
     mov x2, x21
     bl val_num
-    cbz x1, 80f
-    mov x26, x0
+    cbz x2, 80f
+    mov x19, x0
+    mov x26, x1
     mov x0, x22
     mov x1, x23
     mov x2, x24
     bl val_num
-    cbz x1, 80f
-    mov x27, x0
+    cbz x2, 80f
+    mov x22, x0
+    mov x27, x1
+    cmp x25, #5
+    b.eq 15f
+    cmp x19, #V_INT
+    b.ne 60f
+    cmp x22, #V_INT
+    b.ne 60f
     cmp x25, #1
     b.lo 10f
     b.eq 11f
     cmp x25, #3
     b.lo 12f
-    b.eq 13f
-    cmp x25, #4
-    b.eq 14f
-    b 15f
+    b 13f
 10: adds x0, x26, x27
-    b.vs 81f
+    b.vs 60f
     b 90f
 11: subs x0, x26, x27
-    b.vs 81f
+    b.vs 60f
     b 90f
 12: mul x0, x26, x27
     smulh x9, x26, x27
     cmp x9, x0, asr #63
-    b.ne 81f
+    b.ne 60f
     b 90f
 13: cbz x27, 83f
     cmn x27, #1
     b.ne 16f
-    negs x0, x26                    // INT64_MIN / -1 overflows
-    b.vs 81f
+    negs x0, x26                    // INT64_MIN / -1 is a float
+    b.vs 60f
     b 90f
 16: sdiv x0, x26, x27
     msub x9, x0, x27, x26
-    cbnz x9, 82f                    // would be a float
+    cbnz x9, 60f                    // inexact: a float
     b 90f
-14: cbz x27, 84f
-    sdiv x9, x26, x27
-    msub x0, x9, x27, x26           // sign follows the dividend
+// %: both operands as ints
+40: mov x0, x19
+    mov x1, x20
+    mov x2, x21
+    bl val_mod_int
+    cbz x1, 80f
+    mov x26, x0
+    mov x0, x22
+    mov x1, x23
+    mov x2, x24
+    bl val_mod_int
+    cbz x1, 80f
+    cbz x0, 84f
+    cmn x0, #1
+    b.eq 41f
+    sdiv x9, x26, x0
+    msub x0, x9, x0, x26            // sign follows the dividend
     b 90f
-15: tbnz x27, #63, 82f              // negative exponent -> float
+41: mov x0, #0
+    b 90f
+// **: int ** int (exponent >= 0) by squaring while it fits, like PHP
+15: cmp x19, #V_INT
+    b.ne 50f
+    cmp x22, #V_INT
+    b.ne 50f
+    tbnz x27, #63, 50f
     mov x0, #1
     cbz x27, 90f
-    cmp x26, #1
-    b.eq 90f
-    cbz x26, 17f
-    cmn x26, #1
-    b.eq 18f
-19: mul x9, x0, x26
-    smulh x10, x0, x26
+    mov x0, #0
+    cbz x26, 90f
+    mov x28, #1                     // l1; l2 = x26, i = x27
+17: cbz x27, 19f
+    tbz x27, #0, 18f
+    sub x27, x27, #1
+    mul x9, x28, x26
+    smulh x10, x28, x26
     cmp x10, x9, asr #63
-    b.ne 81f
-    mov x0, x9
-    subs x27, x27, #1
-    b.ne 19b
+    b.ne 20f
+    mov x28, x9
+    b 17b
+18: lsr x27, x27, #1
+    mul x9, x26, x26
+    smulh x10, x26, x26
+    cmp x10, x9, asr #63
+    b.ne 21f
+    mov x26, x9
+    b 17b
+19: mov x0, x28
     b 90f
-17: mov x0, #0
-    b 90f
-18: tst x27, #1
-    csinv x0, x0, xzr, eq           // (-1) ** odd = -1
-    b 90f
+20: scvtf d0, x28                   // overflow: l1 * l2 * pow(l2, i)
+    scvtf d1, x26
+    fmul d0, d0, d1
+    fmov x28, d0
+    scvtf d1, x26
+    fmov x0, d1
+    scvtf d1, x27
+    fmov x1, d1
+    bl _flt_pow
+    fmov d0, x28
+    fmov d1, x0
+    fmul d0, d0, d1
+    b 69f
+21: scvtf d0, x26                   // overflow: l1 * pow(l2 * l2, i)
+    fmul d0, d0, d0
+    fmov x0, d0
+    scvtf d1, x27
+    fmov x1, d1
+    bl _flt_pow
+    scvtf d0, x28
+    fmov d1, x0
+    fmul d0, d0, d1
+    b 69f
+50: cmp x19, #V_INT                 // pow(double, double)
+    b.ne 51f
+    scvtf d0, x26
+    fmov x26, d0
+51: cmp x22, #V_INT
+    b.ne 52f
+    scvtf d0, x27
+    fmov x27, d0
+52: mov x0, x26
+    mov x1, x27
+    bl _flt_pow
+    fmov d0, x0
+    b 69f
+// + - * / on doubles
+60: fmov d0, x26
+    cmp x19, #V_INT
+    b.ne 61f
+    scvtf d0, x26
+61: fmov d1, x27
+    cmp x22, #V_INT
+    b.ne 62f
+    scvtf d1, x27
+62: cmp x25, #1
+    b.lo 63f
+    b.eq 64f
+    cmp x25, #3
+    b.lo 65f
+    fcmp d1, #0.0
+    b.eq 83f
+    fdiv d2, d0, d1
+    b 66f
+63: fadd d2, d0, d1
+    b 66f
+64: fsub d2, d0, d1
+    b 66f
+65: fmul d2, d0, d1
+66: fcmp d2, d2                     // a NaN made from two numbers (inf-inf,
+    b.vc 67f                        // 0*inf, inf/inf): x86-64's default NaN
+    fcmp d0, d1                     // 0xfff8..., as PHP computes it (a NaN
+    b.vs 67f                        // operand propagates the same on both)
+    movz x9, #0xfff8, lsl #48
+    fmov d2, x9
+67: fmov d0, d2
+69: mov x0, #V_FLOAT
+    fmov x1, d0
+    mov x2, #0
+    b 99f
 // array + array: union, the left operand's keys win
 70: mov x0, x20
     bl _arr_clone
@@ -892,10 +1167,6 @@ val_arith:
     mov x2, #0
     b 99f
 80: LA x0, l_v_e_unsup
-    b 89f
-81: LA x0, l_v_e_ovf
-    b 89f
-82: LA x0, l_v_e_float
     b 89f
 83: LA x0, l_v_e_div0
     b 89f
@@ -954,6 +1225,8 @@ FN _val_concat
 val_key_int:
     cmp x0, #V_INT
     b.eq 1f
+    cmp x0, #V_FLOAT
+    b.eq 3f
     cmp x0, #V_BOOL
     b.eq 1f
     cmp x0, #V_STR
@@ -971,9 +1244,17 @@ val_key_int:
     mov x0, x1
     mov x1, x2
     bl _val_is_numeric
-    mov x9, x0
+    cmp x0, #V_INT                  // integer strings only
+    cset x9, eq
     mov x0, x1
     mov x1, x9
+    ldp x29, x30, [sp], #16
+    ret
+3:  stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    mov x0, x1
+    bl _flt_to_int
+    mov x1, #1
     ldp x29, x30, [sp], #16
     ret
 
@@ -1158,9 +1439,20 @@ FN _arr_norm_key
     b.ne 1f
     ret
 1:  cmp x0, #V_BOOL
-    b.ne 2f
+    b.ne 5f
     mov x0, #V_INT
     mov x2, #0
+    ret
+5:  cmp x0, #V_FLOAT                // floats truncate like (int)
+    b.ne 2f
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    mov x0, x1
+    bl _flt_to_int
+    mov x1, x0
+    mov x0, #V_INT
+    mov x2, #0
+    ldp x29, x30, [sp], #16
     ret
 2:  cmp x0, #V_STR
     b.eq 3f
@@ -1391,7 +1683,7 @@ val_jreserve:
     mov x29, sp
     stp x19, x20, [sp, #16]
     stp x21, x22, [sp, #32]
-    LA x19, _val_jstate
+    TLA x19, T_val_jstate
     ldr x9, [x19, #JS_LEN]
     ldr x10, [x19, #JS_CAP]
     add x11, x9, x0
@@ -1424,7 +1716,7 @@ val_jputc:
     mov x19, x0
     mov x0, #1
     bl val_jreserve
-    LA x9, _val_jstate
+    TLA x9, T_val_jstate
     ldr x10, [x9, #JS_BUF]
     ldr x11, [x9, #JS_LEN]
     strb w19, [x10, x11]
@@ -1443,7 +1735,7 @@ val_jputs:
     mov x20, x1
     mov x0, x1
     bl val_jreserve
-    LA x9, _val_jstate
+    TLA x9, T_val_jstate
     ldr x10, [x9, #JS_BUF]
     ldr x11, [x9, #JS_LEN]
     add x12, x11, x20
@@ -1603,7 +1895,7 @@ val_jstr:
     orr x0, x0, x9
     bl val_jhex4
     b 1b
-80: LA x9, _val_jstate
+80: TLA x9, T_val_jstate
     mov x10, #1
     str x10, [x9, #JS_ERR]
     b 99f
@@ -1720,6 +2012,8 @@ val_jval:
     b.eq 10f
     cmp x19, #V_INT
     b.eq 20f
+    cmp x19, #V_FLOAT
+    b.eq 25f
     cmp x19, #V_STR
     b.eq 30f
     cmp x19, #V_ARRAY
@@ -1743,6 +2037,19 @@ val_jval:
     b 99f
 20: mov x0, x20
     bl val_int_str
+    bl val_jputs
+    b 99f
+25: ubfx x9, x20, #52, #11          // INF and NAN cannot be encoded
+    cmp x9, #0x7ff
+    b.ne 26f
+    TLA x9, T_val_jstate
+    mov x10, #1
+    str x10, [x9, #JS_ERR]
+    mov x0, #48
+    bl val_jputc
+    b 99f
+26: mov x0, x20                     // shortest round trip
+    bl _flt_json
     bl val_jputs
     b 99f
 30: mov x0, x20
@@ -1788,7 +2095,7 @@ FN _val_json
     mov x19, x0
     mov x20, x1
     mov x21, x2
-    LA x22, _val_jstate
+    TLA x22, T_val_jstate
     stp xzr, xzr, [x22, #JS_BUF]
     stp xzr, xzr, [x22, #JS_CAP]
     mov x0, x19

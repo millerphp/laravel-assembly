@@ -15,6 +15,13 @@
 #
 #  Routed web requests (everything but /api) run through _web_middleware:
 #  StartSession, then VerifyCsrfToken for state-changing methods (419).
+#
+#  Threads (phase T): the table is shared, guarded by _sess_mutex. A request
+#  works on its own copy (T_sess_work in the thread context): StartSession
+#  copies the record in, _session_finish writes it back under the id it was
+#  loaded with (or into a fresh slot) — Laravel's load-at-start /
+#  save-at-end, so concurrent requests of one session are last-write-wins,
+#  as with Laravel's file driver, and never see a half-written record.
 # ============================================================================
 .include "laravel.inc"
 .include "session.inc"
@@ -23,10 +30,8 @@ BSS _sessions, (SESS_MAX*SESS_SIZE), 4
 
 SECTION_DATA
 .p2align 3
-.globl _sess_cur
-_sess_cur:         .quad 0          # the current request's session, or 0
 _sess_clock:       .quad 0          # LRU clock
-_sess_cookie_due:  .quad 0          # send Set-Cookie for _sess_cur
+_sess_mutex:       .quad 0          # guards _sessions and _sess_clock (phase T)
 
 SECTION_CSTRING
 l_alnum:      .ascii "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
@@ -253,8 +258,9 @@ FN _sess_age
 # ---------------------------------------------------------------------------
 # void _session_reset() — per request, before anything else
 FN _session_reset
-    mov qword ptr [rip + _sess_cur], 0
-    mov qword ptr [rip + _sess_cookie_due], 0
+    mov qword ptr fs:[T_sess_cur], 0
+    mov qword ptr fs:[T_sess_cookie_due], 0
+    mov qword ptr fs:[T_sess_orig + 40], 0  # not loaded from the table
     ret
 
 # int _StartSession() — middleware: pick up the cookie's session (if it is
@@ -266,50 +272,95 @@ FN _StartSession
     call _request_cookie
     test rax, rax
     jz 9f
-    mov rdi, rax
-    mov rsi, rdx
+    mov r12, rax
+    mov r13, rdx
+    LA rdi, _sess_mutex
+    call _mutex_lock
+    mov rdi, r12
+    mov rsi, r13
     call _sess_lookup
     test rax, rax
-    jz 9f
+    jz 8f
     mov rbx, rax
     mov rdi, rax
-    call _sess_age
-    mov rdi, rbx
     call _sess_touch
-    STG rbx, _sess_cur
+    TLA r12, T_sess_work            # the request's copy
+    mov rdx, qword ptr [rbx + S_DLEN]
+    add rdx, S_DATA
+    mov rdi, r12
+    mov rsi, rbx
+    call _mem_copy
+    LA rdi, _sess_mutex
+    call _mutex_unlock
+    TLA rdi, T_sess_orig            # the id it was loaded under
+    lea rsi, [r12 + S_ID]
+    mov edx, SESS_ID_LEN
+    call _mem_copy
+    mov qword ptr fs:[T_sess_orig + 40], 1
+    mov rdi, r12
+    call _sess_age
+    TSTG r12, T_sess_cur
 9:  xor eax, eax
     LEAVE
+8:  LA rdi, _sess_mutex
+    call _mutex_unlock
+    jmp 9b
 
 # slot _session_ensure() — the current session, created (new id and token,
 # cookie queued) when there is none. 0 only without randomness.
 FN _session_ensure
     ENTER
-    LDG rbx, _sess_cur
+    TLDG rbx, T_sess_cur
     test rbx, rbx
     jnz 9f
-    call _sess_alloc
-    mov rbx, rax
-    mov rdi, rax
+    TLA rbx, T_sess_work            # a new session: written to the table at the end
+    mov qword ptr [rbx + S_USER], 0
+    mov qword ptr [rbx + S_DLEN], 0
+    mov qword ptr [rbx + S_USED], 1
+    mov rdi, rbx
     call _sess_new_ids
     test rax, rax
     jnz 1f
-    mov qword ptr [rbx + S_USED], 0 # no randomness: no session
-    xor ebx, ebx
+    xor ebx, ebx                    # no randomness: no session
     jmp 9f
-1:  mov rdi, rbx
-    call _sess_touch
-    STG rbx, _sess_cur
-    mov qword ptr [rip + _sess_cookie_due], 1
+1:  TSTG rbx, T_sess_cur
+    mov qword ptr fs:[T_sess_cookie_due], 1
 9:  mov rax, rbx
     LEAVE
 
 # void _session_finish() — queue the session cookie when the browser needs it
 FN _session_finish
     ENTER
-    LDG rbx, _sess_cur
+    TLDG rbx, T_sess_cur
     test rbx, rbx
     jz 9f
-    cmp qword ptr [rip + _sess_cookie_due], 0
+    TLA rax, T_sess_work
+    cmp rbx, rax
+    jne 5f                          # view:render's fake session lives in the table
+    LA rdi, _sess_mutex
+    call _mutex_lock
+    xor r12d, r12d
+    TLA r13, T_sess_orig
+    cmp qword ptr [r13 + 40], 0
+    je 2f
+    mov rdi, r13
+    mov esi, SESS_ID_LEN
+    call _sess_lookup               # still there (not evicted meanwhile)?
+    mov r12, rax
+2:  test r12, r12
+    jnz 3f
+    call _sess_alloc
+    mov r12, rax
+3:  mov rdx, qword ptr [rbx + S_DLEN]
+    add rdx, S_DATA
+    mov rdi, r12
+    mov rsi, rbx
+    call _mem_copy
+    mov rdi, r12
+    call _sess_touch
+    LA rdi, _sess_mutex
+    call _mutex_unlock
+5:  cmp qword ptr fs:[T_sess_cookie_due], 0
     je 9f
     LA rdi, l_cookie
     lea rsi, [rbx + S_ID]
@@ -326,7 +377,7 @@ FN _session_regenerate
     jz 9f
     mov rdi, rax
     call _sess_new_ids
-    mov qword ptr [rip + _sess_cookie_due], 1
+    mov qword ptr fs:[T_sess_cookie_due], 1
 9:  LEAVE
 
 # void _session_invalidate() — session()->invalidate() + regenerateToken():
@@ -340,7 +391,7 @@ FN _session_invalidate
     mov qword ptr [rax + S_USER], 0
     mov rdi, rax
     call _sess_new_ids
-    mov qword ptr [rip + _sess_cookie_due], 1
+    mov qword ptr fs:[T_sess_cookie_due], 1
 9:  LEAVE
 
 # (ptr, len) _session_token() — csrf_token(); starts a session if needed.
@@ -385,7 +436,7 @@ FN _session_find
     mov rbx, rdi
     mov r12, rsi
     mov r13, rdx
-    LDG rax, _sess_cur
+    TLDG rax, T_sess_cur
     test rax, rax
     jz 8f
     lea r8, [rax + S_DATA]
@@ -440,7 +491,7 @@ FN _session_forget
     mov rbx, rdi
     mov r12, rsi
     mov r13, rdx
-    LDG rax, _sess_cur
+    TLDG rax, T_sess_cur
     test rax, rax
     jz 9f
     mov qword ptr [rsp], rax
@@ -563,8 +614,8 @@ FN _session_flash_cstr
 # when it answered the request itself.
 FN _web_middleware
     ENTER
-    LDG rbx, _req_path
-    LDG r12, _req_path_len
+    TLDG rbx, T_req_path
+    TLDG r12, T_req_path_len
     mov rdi, rbx
     mov rsi, r12
     LSTR rdx, "/api"
@@ -597,7 +648,7 @@ FN _VerifyCsrfToken
     call _request_method_is
     test rax, rax
     jnz 7f
-    LDG rbx, _sess_cur
+    TLDG rbx, T_sess_cur
     test rbx, rbx
     jz 8f                           # no session: nothing can match
     LSTR rdi, "_token"
@@ -646,7 +697,7 @@ FN _session_fake
     call _mem_copy
     mov rdi, rbx
     call _sess_touch
-    STG rbx, _sess_cur
+    TSTG rbx, T_sess_cur
     LSTR rdi, "BLADE_STATE"
     call _env
     test rax, rax

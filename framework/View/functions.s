@@ -61,6 +61,43 @@ BLADE_FUNCTIONS_BEGIN
     BLADE_FUNCTION "max", _bf_max
     BLADE_FUNCTION "min", _bf_min
     BLADE_FUNCTION "abs", _bf_abs
+    BLADE_FUNCTION "floatval", _bf_floatval
+    BLADE_FUNCTION "doubleval", _bf_floatval
+    BLADE_FUNCTION "is_float", _bf_is_float
+    BLADE_FUNCTION "is_double", _bf_is_float
+    BLADE_FUNCTION "round", _bf_round
+    BLADE_FUNCTION "floor", _bf_floor
+    BLADE_FUNCTION "ceil", _bf_ceil
+    BLADE_FUNCTION "fmod", _bf_fmod
+    BLADE_FUNCTION "fdiv", _bf_fdiv
+    BLADE_FUNCTION "intdiv", _bf_intdiv
+    BLADE_FUNCTION "pi", _bf_pi
+    BLADE_FUNCTION "sqrt", _bf_sqrt
+    BLADE_FUNCTION "pow", _bf_pow
+    BLADE_FUNCTION "exp", _bf_exp
+    BLADE_FUNCTION "expm1", _bf_expm1
+    BLADE_FUNCTION "log", _bf_log
+    BLADE_FUNCTION "log10", _bf_log10
+    BLADE_FUNCTION "log1p", _bf_log1p
+    BLADE_FUNCTION "sin", _bf_sin
+    BLADE_FUNCTION "cos", _bf_cos
+    BLADE_FUNCTION "tan", _bf_tan
+    BLADE_FUNCTION "asin", _bf_asin
+    BLADE_FUNCTION "acos", _bf_acos
+    BLADE_FUNCTION "atan", _bf_atan
+    BLADE_FUNCTION "atan2", _bf_atan2
+    BLADE_FUNCTION "sinh", _bf_sinh
+    BLADE_FUNCTION "cosh", _bf_cosh
+    BLADE_FUNCTION "tanh", _bf_tanh
+    BLADE_FUNCTION "asinh", _bf_asinh
+    BLADE_FUNCTION "acosh", _bf_acosh
+    BLADE_FUNCTION "atanh", _bf_atanh
+    BLADE_FUNCTION "hypot", _bf_hypot
+    BLADE_FUNCTION "deg2rad", _bf_deg2rad
+    BLADE_FUNCTION "rad2deg", _bf_rad2deg
+    BLADE_FUNCTION "is_finite", _bf_is_finite
+    BLADE_FUNCTION "is_infinite", _bf_is_infinite
+    BLADE_FUNCTION "is_nan", _bf_is_nan
     BLADE_FUNCTION "sprintf", _bf_sprintf
     BLADE_FUNCTION "str_pad", _bf_str_pad
     BLADE_FUNCTION "strrev", _bf_strrev

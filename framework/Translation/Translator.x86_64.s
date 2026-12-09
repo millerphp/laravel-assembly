@@ -22,11 +22,6 @@
 .equ LOCALE_MAX, 64
 .equ TR_SIZE, 32                    # replacement: pattern ptr/len (after ':'), value ptr/len
 
-BSS _lang_cache, (LC_MAX * LC_SIZE), 3
-BSS _lang_state, 16, 3              # cache count, @lang block replacements (ARR* | 0)
-BSS _lang_path, PATH_MAX_LEN, 3
-BSS _lang_key, (LOCALE_MAX + 8), 3
-BSS _tr_num, 24, 3                  # trans_choice()'s number
 
 SECTION_CSTRING
 l_en:        .asciz "en"
@@ -40,8 +35,8 @@ l_badjson:   .asciz "Translation file contains an invalid JSON structure"
 # ---------------------------------------------------------------------------
 # void _lang_reset() — per request (from _view_reset); leaf
 FN _lang_reset
-    mov qword ptr [rip + _lang_state], 0
-    mov qword ptr [rip + _lang_state + 8], 0
+    mov qword ptr fs:[T_lang_state], 0
+    mov qword ptr fs:[T_lang_state + 8], 0
     ret
 
 # (ptr, len) _lang_locale() — APP_LOCALE, "en" when unset or empty
@@ -81,8 +76,8 @@ FN _lang_table
     mov r12, rsi
     test rbx, rbx
     jz 80f
-    LA r13, _lang_cache
-    LDG r14, _lang_state            # cached count
+    TLA r13, T_lang_cache
+    TLDG r14, T_lang_state            # cached count
     mov qword ptr [rsp], 0
 1:  cmp qword ptr [rsp], r14
     jae 10f
@@ -138,7 +133,7 @@ FN _lang_table
     add rax, r12
     cmp rax, PATH_MAX_LEN - 8
     jae 30f
-    LA rdi, _lang_path
+    TLA rdi, T_lang_path
     mov rsi, qword ptr [rsp + 8]
     mov rdx, qword ptr [rsp + 16]
     call _mem_copy
@@ -151,7 +146,7 @@ FN _lang_table
     LSTR rsi, ".json"
     call _buf_cstr
     mov byte ptr [rax], 0
-    LA rdi, _lang_path
+    TLA rdi, T_lang_path
     call _file_read
     test rax, rax
     jz 30f
@@ -163,10 +158,10 @@ FN _lang_table
     jne 20f
     mov r15, rdx
     jmp 30f
-20: LA rdi, _lang_path              # Laravel throws; here: no lines
+20: TLA rdi, T_lang_path              # Laravel throws; here: no lines
     call _str_len
     mov rdx, rax
-    LA rsi, _lang_path
+    TLA rsi, T_lang_path
     LA rdi, l_badjson
     call _cm_report
 30: cmp r14, LC_MAX
@@ -175,7 +170,7 @@ FN _lang_table
     mov qword ptr [r13 + 8], r12
     mov qword ptr [r13 + 16], r15
     inc r14
-    STG r14, _lang_state
+    TSTG r14, T_lang_state
 31: mov rax, r15
     LEAVE
 80: xor eax, eax
@@ -620,7 +615,7 @@ FN _plural_index
     jz 80f
     cmp r12, LOCALE_MAX
     ja 80f
-    LA r14, _lang_key               # " <locale> "
+    TLA r14, T_lang_key               # " <locale> "
     mov byte ptr [r14], 32
     lea rdi, [r14 + 1]
     mov rsi, rbx
@@ -655,6 +650,8 @@ FN _plural_index
     mov qword ptr [rsp + 16], rcx
     cmp rax, V_INT
     je 12f
+    cmp rax, V_FLOAT
+    je 13f
     cmp rax, V_STR
     je 11f
     cmp rax, V_HTML
@@ -664,13 +661,23 @@ FN _plural_index
     call _val_is_numeric
     test rax, rax
     jz 20f
-    mov qword ptr [rsp], V_INT
+    mov qword ptr [rsp], rax        # V_INT or V_FLOAT
     mov qword ptr [rsp + 8], rdx
+    mov qword ptr [rsp + 16], 0
+    cmp rax, V_FLOAT
+    je 13f
 12: mov rax, qword ptr [rsp + 8]
     test rax, rax
     jns 20f
     neg rax
     mov qword ptr [rsp + 8], rax
+    test rax, rax
+    jns 20f                         # abs(PHP_INT_MIN) is a float
+    mov qword ptr [rsp], V_FLOAT
+    mov rax, 0x43e0000000000000
+    mov qword ptr [rsp + 8], rax
+    jmp 20f
+13: btr qword ptr [rsp + 8], 63
     # rule 1: $number == 1 ? 0 : 1;  rule 2: ($number == 0 || $number == 1) ? 0 : 1
 20: mov rdi, qword ptr [rsp]
     mov rsi, qword ptr [rsp + 8]
@@ -950,7 +957,7 @@ FN _fn_trans_choice
     mov r13, rax                    # key
     mov r14, rdx
     # the number; countables are counted
-    LA r15, _tr_num
+    TLA r15, T_tr_num
     mov rdi, qword ptr [rbx + SLOT_SIZE]
     mov rsi, qword ptr [rbx + SLOT_SIZE + 8]
     mov rdx, qword ptr [rbx + SLOT_SIZE + 16]
@@ -1228,7 +1235,7 @@ _tr_echo_str:
 FN _bd_lang
     ENTER
     mov r12, rsi
-    LA rax, _dir_tok
+    TLA rax, T_dir_tok
     mov rbx, qword ptr [rax + DT_ARGS]
     mov r13, qword ptr [rax + DT_ALEN]
     xor r14d, r14d                  # block replacements
@@ -1255,7 +1262,7 @@ FN _bd_lang
     mov rdx, rcx
     call _tr_echo_str
     jmp 9f
-5:  mov qword ptr [rip + _lang_state + 8], r14
+5:  mov qword ptr fs:[T_lang_state + 8], r14
     LA rdi, l_lang
     mov esi, 4
     call _cap_begin
@@ -1275,7 +1282,7 @@ FN _bd_endlang
     call _tr_trim
     mov rdi, rax
     mov rsi, rdx
-    mov rdx, qword ptr [rip + _lang_state + 8]
+    mov rdx, qword ptr fs:[T_lang_state + 8]
     xor ecx, ecx
     xor r8d, r8d
     call _trans_get

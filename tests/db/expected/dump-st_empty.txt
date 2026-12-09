@@ -1,0 +1,7 @@
+{"table":"sqlite_schema","rowid":1,"values":["table","e1","e1",2,"CREATE TABLE e1 (a, b)"]}
+{"table":"sqlite_schema","rowid":2,"values":["index","e1_a","e1",3,"CREATE INDEX e1_a ON e1 (a)"]}
+{"table":"sqlite_schema","rowid":3,"values":["table","e2","e2",4,"CREATE TABLE e2 (x TEXT PRIMARY KEY, y) WITHOUT ROWID"]}
+{"table":"sqlite_schema","rowid":4,"values":["view","v","v",0,"CREATE VIEW v AS SELECT a FROM e1"]}
+{"table":"sqlite_schema","rowid":5,"values":["trigger","tr","e1",0,"CREATE TRIGGER tr AFTER INSERT ON e1 BEGIN SELECT 1; END"]}
+{"table":"sqlite_schema","rowid":6,"values":["table","e3","e3",5,"CREATE TABLE e3 (only_one)"]}
+{"table":"e3","rowid":1,"values":["just one row"]}

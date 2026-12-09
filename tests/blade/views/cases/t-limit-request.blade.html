@@ -1,0 +1,15 @@
+{{-- env: MEMORY_REQUEST_LIMIT=24M --}}
+{{-- Phase T: MEMORY_REQUEST_LIMIT is PHP's per-request memory_limit (MEMORY_LIMIT stays the 512M process total): the third 9 MB string passes 24M --}}
+<p>start</p>
+@php
+    $a = str_repeat('x', 9000000);
+@endphp
+<p>{{ strlen($a) }}</p>
+@php
+    $b = str_repeat('y', 9000000);
+@endphp
+<p>{{ strlen($b) }}</p>
+@php
+    $c = str_repeat('z', 9000000);
+@endphp
+<p>{{ strlen($c) }}</p>

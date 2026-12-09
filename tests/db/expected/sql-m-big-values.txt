@@ -1,0 +1,18 @@
+[{"length(printf('%5000000c', 'x'))":5000000}]
+[{"length(zeroblob(10000000))":10000000,"typeof(zeroblob(10000000))":"blob"}]
+{"error":"SQLSTATE[22001]: String data, right truncated: 18 string or blob too big"}
+{"error":"SQLSTATE[22001]: String data, right truncated: 18 string or blob too big"}
+[{"length(printf('%.*c', 2000000000, 'x'))":null}]
+[{"length(replace(printf('%2000000c', 'x'), ' ', 'abcdefgh'))":15999993}]
+[{"length(hex(zeroblob(3000000)))":6000000}]
+[{"length(substr(printf('%9000000c', 'x'), 2))":8999999}]
+[{"length(group_concat(printf('%1000c', 'x')))":12011999}]
+[{"length(json_group_array(printf('%1000c', 'x')))":12036001}]
+{"changes":0,"last_insert_id":"0"}
+{"changes":1,"last_insert_id":"1"}
+{"changes":1,"last_insert_id":"2"}
+[{"id":1,"length(b)":9000000,"length(t)":3000000,"substr(t, -3)":"  z"},{"id":2,"length(b)":9000000,"length(t)":6000000,"substr(t, -3)":"  z"}]
+{"changes":1,"last_insert_id":"2"}
+[{"id":1,"length(t)":3000000},{"id":2,"length(t)":6000003}]
+{"changes":1,"last_insert_id":"2"}
+[{"count(*)":1,"sum(length(b))":9000000,"sum(length(t))":6000003,"max(substr(t, -4))":"zabc"}]

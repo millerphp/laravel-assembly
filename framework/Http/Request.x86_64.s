@@ -4,34 +4,31 @@
 # ============================================================================
 .include "laravel.inc"
 
-.equ REQ_CAP, 65536
-BSS _req_buf, REQ_CAP+16, 4
+# The request lives in the arena: up to REQ_HDR_MAX bytes of request line +
+# headers are read into a buffer of that size; a Content-Length body that
+# does not fit moves everything into one buffer of the full size (bounded
+# by MEMORY_ITEM_MAX / MEMORY_LIMIT: past them, PHP's fatal error -> 500).
+.equ REQ_HDR_MAX, 65536
 
 SECTION_DATA
 .p2align 3
-.globl _req_method, _req_method_len, _req_path, _req_path_len
-.globl _req_query, _req_query_len, _req_body, _req_body_len, _req_is_head
-_req_total:      .quad 0
-_req_hdr_end:    .quad 0
-_req_method:     .quad 0
-_req_method_len: .quad 0
-_req_path:       .quad 0
-_req_path_len:   .quad 0
-_req_query:      .quad 0
-_req_query_len:  .quad 0
-_req_body:       .quad 0
-_req_body_len:   .quad 0
-_req_is_head:    .quad 0
 
 # long _request_read(fd) — reads headers + Content-Length body. <=0 on failure.
-#   rbx fd, r12 buffer, r13 total, r14 header end, r15 wanted total
+#   rbx fd, r12 buffer, r13 total, r14 header end, r15 wanted total,
+#   [rsp] capacity, [rsp+8] the new buffer
 FN _request_read
-    ENTER
+    ENTER 16
     mov rbx, rdi
-    LA r12, _req_buf
+    mov edi, REQ_HDR_MAX + 16
+    call _arena_alloc
+    test rax, rax
+    jz 9f
+    mov r12, rax
+    TSTG r12, T_req_buf
+    mov qword ptr [rsp], REQ_HDR_MAX        # capacity
     xor r13d, r13d                          # total
     mov r14, -1                             # header end
-1:  mov edx, REQ_CAP
+1:  mov rdx, qword ptr [rsp]
     sub rdx, r13
     jz 3f
     mov rdi, rbx
@@ -62,9 +59,21 @@ FN _request_read
     call _parse_uint
     mov r15, rax
 2:  add r15, r14                            # wanted total
-    mov eax, REQ_CAP
-    cmp r15, rax
-    cmovae r15, rax
+    jc 3f
+    cmp r15, qword ptr [rsp]
+    jbe 21f
+    lea rdi, [r15 + 16]                     # a buffer for all of it
+    call _arena_alloc
+    test rax, rax
+    jz 3f
+    mov qword ptr [rsp + 8], rax
+    mov rdi, rax
+    mov rsi, r12
+    mov rdx, r13
+    call _mem_copy
+    mov r12, qword ptr [rsp + 8]
+    TSTG r12, T_req_buf
+    mov qword ptr [rsp], r15
 21: cmp r13, r15
     jae 3f
     mov rdi, rbx
@@ -76,12 +85,14 @@ FN _request_read
     jle 3f
     add r13, rax
     jmp 21b
-3:  STG r13, _req_total
+3:  TSTG r13, T_req_total
     test r14, r14
     cmovs r14, r13
-    STG r14, _req_hdr_end
+    TSTG r14, T_req_hdr_end
     mov byte ptr [r12 + r13], 0
     mov rax, r13
+    LEAVE
+9:  xor eax, eax
     LEAVE
 
 # bool _request_parse()
@@ -89,9 +100,9 @@ FN _request_read
 #   r15 target start
 FN _request_parse
     ENTER
-    LA rbx, _req_buf
-    LDG r12, _req_hdr_end
-    LDG r13, _req_total
+    TLDG rbx, T_req_buf
+    TLDG r12, T_req_hdr_end
+    TLDG r13, T_req_total
     # method
     mov rdi, rbx
     mov rsi, r12
@@ -100,8 +111,8 @@ FN _request_parse
     test rax, rax
     jle 9f
     mov r14, rax
-    STG rbx, _req_method
-    STG r14, _req_method_len
+    TSTG rbx, T_req_method
+    TSTG r14, T_req_method_len
     # request target
     lea r15, [rbx + r14 + 1]                # target start
     mov rsi, r12
@@ -129,22 +140,22 @@ FN _request_parse
     mov r8, r14
     sub r8, rax
     dec r8
-1:  STG rdx, _req_query
-    STG r8, _req_query_len
-    STG r15, _req_path                      # raw path; route params are decoded
-    STG rcx, _req_path_len                  # after matching, so %2F stays in-segment
+1:  TSTG rdx, T_req_query
+    TSTG r8, T_req_query_len
+    TSTG r15, T_req_path                      # raw path; route params are decoded
+    TSTG rcx, T_req_path_len                  # after matching, so %2F stays in-segment
     # body
     lea rax, [rbx + r12]
     mov rcx, r13
     sub rcx, r12
-    STG rax, _req_body
-    STG rcx, _req_body_len
+    TSTG rax, T_req_body
+    TSTG rcx, T_req_body_len
     # HEAD?
-    LDG rdi, _req_method
-    LDG rsi, _req_method_len
+    TLDG rdi, T_req_method
+    TLDG rsi, T_req_method_len
     LSTR rdx, "HEAD"
     call _slice_eq_cstr
-    STG rax, _req_is_head
+    TSTG rax, T_req_is_head
     mov eax, 1
     LEAVE
 9:  xor eax, eax
@@ -153,8 +164,8 @@ FN _request_parse
 # bool _request_method_is(cstr)
 FN _request_method_is
     mov rdx, rdi
-    LDG rdi, _req_method
-    LDG rsi, _req_method_len
+    TLDG rdi, T_req_method
+    TLDG rsi, T_req_method_len
     jmp _slice_eq_cstr
 
 # (ptr, len, found) _form_lookup(data, len, name_cstr) — raw (undecoded) value
@@ -215,14 +226,14 @@ FN _form_lookup
 FN _request_input
     ENTER
     mov rbx, rdi
-    LDG rdi, _req_query
-    LDG rsi, _req_query_len
+    TLDG rdi, T_req_query
+    TLDG rsi, T_req_query_len
     mov rdx, rbx
     call _form_lookup
     test rcx, rcx
     jnz 5f
-    LDG rdi, _req_body
-    LDG rsi, _req_body_len
+    TLDG rdi, T_req_body
+    TLDG rsi, T_req_body_len
     mov rdx, rbx
     call _form_lookup
     test rcx, rcx
@@ -247,8 +258,8 @@ FN _request_header
     mov r13, rdi
     call _str_len
     mov r14, rax                            # needle length
-    LA rbx, _req_buf
-    LDG r12, _req_hdr_end
+    TLDG rbx, T_req_buf
+    TLDG r12, T_req_hdr_end
     mov rdi, rbx
     mov rsi, r12
     mov rdx, r13
@@ -348,8 +359,8 @@ FN _request_spoof_method
     call _request_method_is
     test rax, rax
     jz 9f
-    LDG rdi, _req_body
-    LDG rsi, _req_body_len
+    TLDG rdi, T_req_body
+    TLDG rsi, T_req_body_len
     LSTR rdx, "_method"
     call _form_lookup
     test rcx, rcx
@@ -377,8 +388,8 @@ FN _request_spoof_method
     jne 1b
     inc rcx
     jmp 2b
-3:  STG r14, _req_method
-    STG r15, _req_method_len
+3:  TSTG r14, T_req_method
+    TSTG r15, T_req_method_len
 9:  LEAVE
 
 SECTION_CSTRING

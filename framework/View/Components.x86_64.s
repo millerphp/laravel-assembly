@@ -64,15 +64,9 @@
 .equ L27, -72
 .equ L28, -80
 
-BSS _comp_stack, MAX_COMP*CE_SIZE, 3
-BSS _comp_cur, MAX_COMP*8, 3        # data of the components whose view is rendering
 
 SECTION_DATA
 .p2align 3
-.globl _comp_top, _comp_cur_top
-_comp_top:     .quad 0
-_comp_cur_top: .quad 0
-_ctag:         .space TG_SIZE
 
 # dst = address of entry idx of an ARR (dst must differ from arr)
 .macro ENTRY dst, arr, idx
@@ -404,7 +398,7 @@ FN _comp_tag_at
 71: cmp qword ptr [rbp + L26], TK_SELF
     je 90f
     mov qword ptr [rbp + L26], TK_SLOT
-80: LA rcx, _ctag
+80: TLA rcx, T_ctag
     mov rax, [rbp + L26]
     mov [rcx + TG_KIND], rax
     mov [rcx + TG_NAME], r15
@@ -417,7 +411,7 @@ FN _comp_tag_at
     mov [rcx + TG_ALEN], rsi
     mov [rcx + TG_AFTER], r13
     LEAVE
-90: LA rcx, _ctag
+90: TLA rcx, T_ctag
     mov qword ptr [rcx + TG_KIND], 0
     mov eax, TK_NONE
     LEAVE
@@ -441,7 +435,7 @@ FN _comp_find_close
     call _comp_tag_at
     test rax, rax
     jz 3f
-    LA rcx, _ctag
+    TLA rcx, T_ctag
     mov r14, [rcx + TG_AFTER]
     cmp rax, TK_OPEN
     je 4f
@@ -698,7 +692,7 @@ FN _comp_parse_attrs
 # (ptr, len) _cm_escape(ptr, len) — e() into the arena
 FN _cm_escape
     ENTER
-    LDG rbx, _res_len
+    TLDG rbx, T_res_len
     call _echo_e
     mov rdi, rbx
     call _capture_from
@@ -841,7 +835,7 @@ FN _cm_static_value
     mov rax, rbx
     mov rdx, r13
     LEAVE
-1:  LDG r14, _res_len
+1:  TLDG r14, T_res_len
 2:  cmp rbx, r12
     jae 8f
     mov r15, rbx                    # text up to the next '{'
@@ -1166,7 +1160,7 @@ FN _cm_css
     mov r12, rsi
     mov r13, rdx
     mov r14, rcx
-    LDG r15, _res_len
+    TLDG r15, T_res_len
     mov qword ptr [rbp + L24], 0    # pieces written
     cmp rbx, V_NULL
     je 8f
@@ -1253,7 +1247,7 @@ Lcss_piece:
 FN _attrs_to_str
     ENTER 32
     mov rbx, rdi
-    LDG r12, _res_len
+    TLDG r12, T_res_len
     xor r13d, r13d
     test rbx, rbx
     jz 8f
@@ -1590,7 +1584,7 @@ FN _attrs_merge
     mov rdx, [rsp + 32]
     call _val_truthy
     mov [rsp + 56], rax             # value kept?
-12: LDG rax, _res_len
+12: TLDG rax, T_res_len
     mov [rsp + 16], rax             # build the joined string
     cmp qword ptr [rbp + L28], 0
     je 13f
@@ -2416,7 +2410,7 @@ FN _cm_new_slot
 # output, trimmed (ob_start() ... trim(ob_get_clean()))
 FN _cm_render_body
     ENTER
-    LDG rbx, _res_len
+    TLDG rbx, T_res_len
     call _render
     mov rdi, rbx
     call _capture_from
@@ -2435,7 +2429,7 @@ FN _comp_component
     ENTER 144
     mov rbx, rdi
     mov r12, rsi
-    LA rcx, _ctag
+    TLA rcx, T_ctag
     mov r10, [rcx + TG_KIND]
     mov r13, [rcx + TG_NAME]
     mov r14, [rcx + TG_NLEN]
@@ -2623,7 +2617,7 @@ FN _comp_component
     mov rdx, r14
     call _cm_report
 80: mov rdi, [rsp + 96]
-    STG rdi, _last_tag_end
+    TSTG rdi, T_last_tag_end
     mov rsi, r12
     call _skip_nl
     LEAVE
@@ -2640,7 +2634,7 @@ FN _comp_slot
     ENTER 80
     mov rbx, rdi
     mov r12, rsi
-    LA rcx, _ctag
+    TLA rcx, T_ctag
     mov r13, [rcx + TG_NAME]
     mov r14, [rcx + TG_NLEN]
     mov r15, [rcx + TG_ATTRS]
@@ -2723,14 +2717,14 @@ FN _comp_slot
     mov rdx, [rsp + 24]
     call _cm_new_slot
     mov r15, rax
-    LDG rax, _comp_top              # into the innermost component's slots
+    TLDG rax, T_comp_top              # into the innermost component's slots
     test rax, rax
     jz 8f
     cmp rax, MAX_COMP
     ja 8f
     dec rax
     shl rax, 4
-    LA rcx, _comp_stack
+    TLA rcx, T_comp_stack
     add rax, rcx
     mov [rbp + L24], rax
     mov rdi, [rax + CE_SLOTS]
@@ -2748,7 +2742,7 @@ FN _comp_slot
     mov r9, r15
     call _cm_set
 8:  mov rax, [rbp + L27]
-    STG rax, _last_tag_end
+    TSTG rax, T_last_tag_end
     mov rdi, rax
     mov rsi, r12
     call _skip_nl
@@ -2773,50 +2767,50 @@ Lslot_has_dash:
 # --- the component stacks ---------------------------------------------------
 # void _cm_push(data) — a component whose body renders next
 FN _cm_push
-    LDG rax, _comp_top
+    TLDG rax, T_comp_top
     cmp rax, MAX_COMP
     jae 9f
     mov rcx, rax
     shl rcx, 4
-    LA rdx, _comp_stack
+    TLA rdx, T_comp_stack
     add rcx, rdx
     mov [rcx + CE_DATA], rdi
     mov qword ptr [rcx + CE_SLOTS], 0
 9:  inc rax
-    STG rax, _comp_top
+    TSTG rax, T_comp_top
     ret
 
 # slots|0 _cm_pop()
 FN _cm_pop
-    LDG rcx, _comp_top
+    TLDG rcx, T_comp_top
     xor eax, eax
     test rcx, rcx
     jz 9f
     dec rcx
-    STG rcx, _comp_top
+    TSTG rcx, T_comp_top
     cmp rcx, MAX_COMP
     jae 9f
     shl rcx, 4
-    LA rdx, _comp_stack
+    TLA rdx, T_comp_stack
     mov rax, [rdx + rcx + CE_SLOTS]
 9:  ret
 
 # void _cm_cur_push(data) / _cm_cur_pop() — components whose view renders
 FN _cm_cur_push
-    LDG rax, _comp_cur_top
+    TLDG rax, T_comp_cur_top
     cmp rax, MAX_COMP
     jae 9f
-    LA rcx, _comp_cur
+    TLA rcx, T_comp_cur
     mov [rcx + rax*8], rdi
 9:  inc rax
-    STG rax, _comp_cur_top
+    TSTG rax, T_comp_cur_top
     ret
 FN _cm_cur_pop
-    LDG rax, _comp_cur_top
+    TLDG rax, T_comp_cur_top
     test rax, rax
     jz 9f
     dec rax
-    STG rax, _comp_cur_top
+    TSTG rax, T_comp_cur_top
 9:  ret
 
 # slot|0 _cm_consume(key_ptr, key_len) — getConsumableComponentData(): the
@@ -2826,14 +2820,14 @@ FN _cm_consume
     ENTER
     mov rbx, rdi
     mov r12, rsi
-    LDG r13, _comp_cur_top
+    TLDG r13, T_comp_cur_top
     cmp r13, MAX_COMP
     jbe 1f
     mov r13d, MAX_COMP
 1:  test r13, r13
     jz 3f
     dec r13
-    LA rax, _comp_cur
+    TLA rax, T_comp_cur
     mov rdi, [rax + r13*8]
     mov rsi, rbx
     mov rdx, r12
@@ -2841,7 +2835,7 @@ FN _cm_consume
     test rax, rax
     jnz 9f
     jmp 1b
-3:  LDG r13, _comp_top
+3:  TLDG r13, T_comp_top
     cmp r13, MAX_COMP
     jbe 4f
     mov r13d, MAX_COMP
@@ -2850,7 +2844,7 @@ FN _cm_consume
     dec r13
     mov rax, r13
     shl rax, 4
-    LA rcx, _comp_stack
+    TLA rcx, T_comp_stack
     mov rdi, [rcx + rax + CE_DATA]
     mov rsi, rbx
     mov rdx, r12
@@ -2884,7 +2878,7 @@ _cm_is_unset:
 FN _bd_props
     ENTER 64
     mov r12, rsi
-    LA rax, _dir_tok
+    TLA rax, T_dir_tok
     mov rdi, [rax + DT_ARGS]
     mov rsi, [rax + DT_ALEN]
     test rdi, rdi
@@ -3046,7 +3040,7 @@ FN _bd_props
 FN _bd_aware
     ENTER 48
     mov r12, rsi
-    LA rax, _dir_tok
+    TLA rax, T_dir_tok
     mov rdi, [rax + DT_ARGS]
     mov rsi, [rax + DT_ALEN]
     test rdi, rdi

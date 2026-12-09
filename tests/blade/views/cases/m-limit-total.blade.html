@@ -1,0 +1,11 @@
+{{-- env: MEMORY_LIMIT=16M --}}
+{{-- Phase M: two 9 MB strings exhaust a 16M MEMORY_LIMIT at the second one --}}
+<p>start</p>
+@php
+    $a = str_repeat('x', 9000000);
+@endphp
+<p>{{ strlen($a) }}</p>
+@php
+    $b = str_repeat('y', 9000000);
+@endphp
+<p>{{ strlen($b) }}</p>

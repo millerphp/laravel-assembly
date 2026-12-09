@@ -3,8 +3,8 @@
 //  Used by the translator (lang/<locale>.json) and the json_decode() helper.
 //
 //  Objects become PHP arrays (assoc) or stdClass (ARRF_OBJECT); integers are
-//  V_INT. There are no floats: a fraction, an exponent or an integer beyond
-//  int64 sets the engine error and the result is null. Malformed JSON (PHP's
+//  V_INT; a fraction, an exponent or an integer beyond int64 is a V_FLOAT
+//  (correctly rounded, like zend_strtod). Malformed JSON (PHP's
 //  syntax errors, control characters in strings, unpaired UTF-16 surrogates,
 //  nesting deeper than 512) gives null. Strings are not UTF-8 validated.
 // ============================================================================
@@ -15,12 +15,14 @@
 .equ JD_ASSOC, 16
 .equ JD_ERR,   24
 .equ JD_MAX_DEPTH, 512
-BSS _jd_st, 32, 3
+
+SECTION_CONST
+jd_longmin: .ascii "9223372036854775808"
 
 // (t,a,b) _json_decode(ptr, len, assoc)
 FN _json_decode
     ENTER
-    LA x19, _jd_st
+    TLA x19, T_jd_st
     add x1, x0, x1
     stp x0, x1, [x19, #JD_POS]
     stp x2, xzr, [x19, #JD_ASSOC]
@@ -46,7 +48,7 @@ FN _json_decode
 
 // void _jd_ws() — skip JSON whitespace (leaf)
 _jd_ws:
-    LA x9, _jd_st
+    TLA x9, T_jd_st
     ldp x10, x11, [x9, #JD_POS]
 1:  cmp x10, x11
     b.hs 2f
@@ -66,7 +68,7 @@ _jd_ws:
 
 // (t,a,b) _jd_fail() — record a syntax error, return null (leaf)
 _jd_fail:
-    LA x9, _jd_st
+    TLA x9, T_jd_st
     mov x10, #1
     str x10, [x9, #JD_ERR]
     mov x0, #V_NULL
@@ -79,7 +81,7 @@ _jd_value:
     ENTER
     mov x19, x0
     bl _jd_ws
-    LA x20, _jd_st
+    TLA x20, T_jd_st
     ldp x21, x22, [x20, #JD_POS]
     cmp x21, x22
     b.hs 90f
@@ -255,7 +257,8 @@ _jd_value:
     str x21, [x20, #JD_POS]
     b 39b
 
-50: mov x24, #0                     // number: x24 = negative
+50: mov x23, x21                    // number: JSON grammar, then PHP's
+    mov x24, #0                     // int-or-double choice (x24 = negative)
     cmp w9, #45
     b.ne 51f
     mov x24, #1
@@ -266,55 +269,117 @@ _jd_value:
     sub w9, w9, #48
     cmp w9, #10
     b.hs 90f
-    mov x25, #0                     // magnitude
-    cbnz w9, 52f
-    add x21, x21, #1                // a leading 0 stands alone
-    b 54f
-52: mov x10, #0xcccccccccccccccc     // > (2^64 - 1) / 10 would overflow
-    lsr x10, x10, #4                // 0x0ccc...c
-53: cmp x21, x22
-    b.hs 54f
-    ldrb w9, [x21]
-    sub w9, w9, #48
-    cmp w9, #10
-    b.hs 54f
-    cmp x25, x10
-    b.hi 58f
-    mov x11, #10
-    mul x25, x25, x11
-    add x25, x25, x9
+    mov x26, x21                    // first digit
     add x21, x21, #1
-    b 53b
-54: cmp x21, x22                    // a fraction or exponent: a float
+    cbz w9, 53f                     // a leading 0 stands alone
+52: bl jd_digits
+53: sub x27, x21, x26               // integer digits
+    mov x25, #0                     // a fraction or an exponent: a double
+    cmp x21, x22
     b.hs 55f
     ldrb w9, [x21]
     cmp w9, #46
-    b.eq 58f
-    orr w9, w9, #0x20
+    b.ne 54f
+    add x21, x21, #1
+    bl jd_digit1
+    cbz x0, 90f
+    mov x25, #1
+    cmp x21, x22
+    b.hs 55f
+    ldrb w9, [x21]
+54: orr w9, w9, #0x20
     cmp w9, #101
-    b.eq 58f
-55: mov x9, #0x7fffffffffffffff
-    add x9, x9, x24                 // 2^63 is allowed when negative
-    cmp x25, x9
-    b.hi 58f
-    str x21, [x20, #JD_POS]
-    cmp x24, #0
+    b.ne 55f
+    add x21, x21, #1
+    cmp x21, x22
+    b.hs 90f
+    ldrb w9, [x21]
+    cmp w9, #43
+    b.eq 541f
+    cmp w9, #45
+    b.ne 542f
+541: add x21, x21, #1
+542: bl jd_digit1
+    cbz x0, 90f
+    mov x25, #1
+55: str x21, [x20, #JD_POS]
+    cbnz x25, 57f
+    cmp x27, #19                    // ints beyond int64 become doubles
+    b.lo 56f
+    b.hi 57f
+    LA x10, jd_longmin
+    mov x11, #0
+551: cmp x11, #19
+    b.hs 552f
+    ldrb w12, [x26, x11]
+    ldrb w13, [x10, x11]
+    add x11, x11, #1
+    cmp w12, w13
+    b.eq 551b
+    b.lo 56f
+    b 57f
+552: cbz x24, 57f                   // -9223372036854775808 fits
+56: mov x25, #0
+    mov x11, #10
+561: cmp x26, x21
+    b.hs 562f
+    ldrb w9, [x26], #1
+    sub x9, x9, #48
+    madd x25, x25, x11, x9
+    b 561b
+562: cmp x24, #0
     cneg x1, x25, ne
     mov x0, #V_INT
     b 99f
-58: LSTR x0, "json_decode: floats are not supported"
-    bl _val_set_error
+57: mov x0, x23
+    sub x1, x21, x23
+    bl _flt_strtod
+    mov x1, x0
+    mov x0, #V_FLOAT
+    b 99f
 
 90: bl _jd_fail
     LEAVE
 99: mov x2, #0
     LEAVE
 
+// leaf: advance x21 over decimal digits (to x22)
+jd_digits:
+1:  cmp x21, x22
+    b.hs 2f
+    ldrb w9, [x21]
+    sub w9, w9, #48
+    cmp w9, #10
+    b.hs 2f
+    add x21, x21, #1
+    b 1b
+2:  ret
+
+// bool jd_digit1() — leaf: at least one digit at x21, then all of them
+jd_digit1:
+    mov x0, #0
+    cmp x21, x22
+    b.hs 2f
+    ldrb w9, [x21]
+    sub w9, w9, #48
+    cmp w9, #10
+    b.hs 2f
+    mov x0, #1
+1:  cmp x21, x22
+    b.hs 2f
+    ldrb w9, [x21]
+    sub w9, w9, #48
+    cmp w9, #10
+    b.hs 2f
+    add x21, x21, #1
+    b 1b
+2:  ret
+
 // (ptr, len) _jd_string() — the string at the cursor ('"'), unescaped;
 // sets the error flag on failure
 _jd_string:
     ENTER
-    LA x19, _jd_st
+    TLA x19, T_jd_st
     ldp x20, x21, [x19, #JD_POS]
     add x20, x20, #1                // contents
     mov x22, x20                    // scan

@@ -3,7 +3,8 @@
 # side, send both the same requests, and require byte-identical responses
 # (after masking the architecture name, the uptime/request counters and the
 # random session ids / CSRF tokens).
-# Also renders every Blade fixture with both binaries.
+# Also renders every Blade fixture and evaluates every tinker case line
+# (tests/db/cases) with both binaries.
 #
 #   tests/diff.sh                      needs both bin/laravel-linux-* built
 #   ARM_RUNNER=qemu-aarch64 tests/diff.sh   on an x86 host (default: qemu-aarch64 if found)
@@ -63,6 +64,24 @@ wait $c1 $c2              # not a bare `wait`: that would also wait for the serv
 for c in $(ls tests/blade/views/cases | sed 's/\.blade\.html$//'); do
     VIEW_PATH=tests/blade/views APP_NAME="Blade Test" APP_ENV=testing $ARM_RUNNER $ARM view:render cases.$c > "$TMP/arm/blade-$c" 2>&1
     VIEW_PATH=tests/blade/views APP_NAME="Blade Test" APP_ENV=testing $X86_RUNNER $X86 view:render cases.$c > "$TMP/x86/blade-$c" 2>&1
+done
+
+# tinker cases (tests/db/cases/*.php) through both binaries, one line per
+# expression, each arch on its own fresh copy of the case's fixture DB
+tests/db/fixtures/build.sh || exit 1
+for f in tests/db/cases/*.php; do
+    [ -f "$f" ] || continue
+    c=$(basename "$f" .php)
+    fx=$(sed -n 's#^[[:space:]]*//[[:space:]]*fixture:[[:space:]]*\([A-Za-z0-9_-]*\).*#\1#p' "$f" | head -1)
+    cp "tests/db/fixtures/build/${fx:-blog}.sqlite" "$TMP/arm.sqlite"
+    cp "tests/db/fixtures/build/${fx:-blog}.sqlite" "$TMP/x86.sqlite"
+    sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d' -e '/^<?php/d' -e '/^\/\//d' -e '/^#/d' -e '/^--/d' "$f" |
+    while IFS= read -r line; do
+        TEST_NOW="2025-01-15 10:30:00" DB_CONNECTION=sqlite DB_DATABASE="$TMP/arm.sqlite" \
+            $ARM_RUNNER $ARM tinker --execute="$line" < /dev/null >> "$TMP/arm/tinker-$c" 2>&1
+        TEST_NOW="2025-01-15 10:30:00" DB_CONNECTION=sqlite DB_DATABASE="$TMP/x86.sqlite" \
+            $X86_RUNNER $X86 tinker --execute="$line" < /dev/null >> "$TMP/x86/tinker-$c" 2>&1
+    done
 done
 
 mask='s/arm64/ARCH/g; s/x86_64/ARCH/g; s/Content-Length: [0-9]*/Content-Length: N/; s/"uptime_seconds":[0-9]*/U/; s/"requests":[0-9]*/R/; s/<strong>[0-9]*<\/strong>/N/g; s/laravel_session=[A-Za-z0-9]*/laravel_session=SID/; s/name="_token" value="[A-Za-z0-9]*"/name="_token" value="TOKEN"/g; s/<meta name="csrf-token" content="[A-Za-z0-9]*"/<meta name="csrf-token" content="TOKEN"/g'

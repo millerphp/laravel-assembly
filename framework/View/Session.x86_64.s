@@ -193,7 +193,7 @@ FN _fn_old
     mov edi, 4
     call _arr_new
     mov rbx, rax
-    LDG rax, _sess_cur
+    TLDG rax, T_sess_cur
     test rax, rax
     jz 8f
     lea r12, [rax + S_DATA]         # cursor

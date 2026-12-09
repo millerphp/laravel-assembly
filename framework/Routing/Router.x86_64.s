@@ -10,17 +10,13 @@
 
 SECTION_DATA
 .p2align 3
-.globl _route_params, _route_param_count, _current_route
-_route_param_count: .quad 0
-_current_route:     .quad 0
 # each param: name ptr, name len, value ptr, value len
-_route_params:      .space MAX_PARAMS * 32
 
 # bool _route_match_uri(pattern_cstr, path, len) — fills _route_params
 #   rdi pattern cursor, rsi path cursor, r8 path end, r9 params, r10 count,
 #   r11 name start, rdx name len, rcx value start
 FN _route_match_uri
-    LA r9, _route_params
+    TLA r9, T_route_params
     xor r10d, r10d                          # param count
     lea r8, [rsi + rdx]                     # path end
 1:  movzx eax, byte ptr [rdi]
@@ -71,7 +67,7 @@ FN _route_match_uri
     jmp 1b
 8:  cmp rsi, r8
     jne 9f
-    STG r10, _route_param_count
+    TSTG r10, T_route_param_count
     mov eax, 1
     ret
 9:  xor eax, eax
@@ -89,8 +85,8 @@ FN _router_match
 1:  cmp qword ptr [rbx], 0
     je 8f
     mov rdi, qword ptr [rbx + 8]
-    LDG rsi, _req_path
-    LDG rdx, _req_path_len
+    TLDG rsi, T_req_path
+    TLDG rdx, T_req_path_len
     call _route_match_uri
     test rax, rax
     jz 5f
@@ -99,7 +95,7 @@ FN _router_match
     test rax, rax
     jnz 7f
     # GET routes also answer HEAD
-    LDG rax, _req_is_head
+    TLDG rax, T_req_is_head
     test rax, rax
     jz 4f
     mov rdi, qword ptr [rbx]
@@ -110,9 +106,9 @@ FN _router_match
 4:  mov r12d, 1
 5:  add rbx, ROUTE_SIZE
     jmp 1b
-7:  STG rbx, _current_route
-    LA r13, _route_params                   # decode captured values
-    LDG r14, _route_param_count
+7:  TSTG rbx, T_current_route
+    TLA r13, T_route_params                   # decode captured values
+    TLDG r14, T_route_param_count
 71: test r14, r14
     jz 72f
     mov rdi, qword ptr [r13 + 16]
@@ -149,8 +145,8 @@ FN _str_cmp_eq
 FN _route_param
     ENTER
     mov rbx, rdi
-    LA r12, _route_params
-    LDG r13, _route_param_count
+    TLA r12, T_route_params
+    TLDG r13, T_route_param_count
 1:  test r13, r13
     jz 8f
     mov rdi, qword ptr [r12]
@@ -177,7 +173,7 @@ FN _route_param
 FN _router_dispatch
     ENTER
     mov rax, qword ptr [rdi + 16]
-    LA r10, _route_params
+    TLA r10, T_route_params
     mov rdi, qword ptr [r10 + 16]
     mov rsi, qword ptr [r10 + 24]
     mov rdx, qword ptr [r10 + 48]

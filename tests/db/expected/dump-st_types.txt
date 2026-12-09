@@ -1,0 +1,52 @@
+{"table":"sqlite_schema","rowid":1,"values":["table","vals","vals",2,"CREATE TABLE vals (k, v)"]}
+{"table":"sqlite_schema","rowid":2,"values":["table","typed","typed",3,"CREATE TABLE typed (id INTEGER PRIMARY KEY, i INTEGER, r REAL, t TEXT, n NUMERIC, b BLOB)"]}
+{"table":"sqlite_schema","rowid":3,"values":["table","norowalias","norowalias",4,"CREATE TABLE norowalias (a INTEGER, b TEXT, PRIMARY KEY (a DESC))"]}
+{"table":"vals","rowid":1,"values":["null",null]}
+{"table":"vals","rowid":2,"values":["zero",0]}
+{"table":"vals","rowid":3,"values":["one",1]}
+{"table":"vals","rowid":4,"values":["i8",127]}
+{"table":"vals","rowid":5,"values":["i8n",-128]}
+{"table":"vals","rowid":6,"values":["i16",32767]}
+{"table":"vals","rowid":7,"values":["i16n",-32768]}
+{"table":"vals","rowid":8,"values":["i24",8388607]}
+{"table":"vals","rowid":9,"values":["i24n",-8388608]}
+{"table":"vals","rowid":10,"values":["i32",2147483647]}
+{"table":"vals","rowid":11,"values":["i32n",-2147483648]}
+{"table":"vals","rowid":12,"values":["i48",140737488355327]}
+{"table":"vals","rowid":13,"values":["i48n",-140737488355328]}
+{"table":"vals","rowid":14,"values":["i64",9223372036854775807]}
+{"table":"vals","rowid":15,"values":["i64n",-9223372036854775808]}
+{"table":"vals","rowid":16,"values":["two",2]}
+{"table":"vals","rowid":17,"values":["minus1",-1]}
+{"table":"vals","rowid":18,"values":["i16b",128]}
+{"table":"vals","rowid":19,"values":["i24b",32768]}
+{"table":"vals","rowid":20,"values":["i32b",8388608]}
+{"table":"vals","rowid":21,"values":["i48b",2147483648]}
+{"table":"vals","rowid":22,"values":["i64b",140737488355328]}
+{"table":"vals","rowid":23,"values":["half",0.5]}
+{"table":"vals","rowid":24,"values":["negzero",-0]}
+{"table":"vals","rowid":25,"values":["inf",{"float":"INF"}]}
+{"table":"vals","rowid":26,"values":["ninf",{"float":"-INF"}]}
+{"table":"vals","rowid":27,"values":["big",1.0e+300]}
+{"table":"vals","rowid":28,"values":["tiny",5.0e-324]}
+{"table":"vals","rowid":29,"values":["tenth",0.1]}
+{"table":"vals","rowid":30,"values":["pi",3.141592653589793]}
+{"table":"vals","rowid":31,"values":["onef",1]}
+{"table":"vals","rowid":32,"values":["e25",1.0e+25]}
+{"table":"vals","rowid":33,"values":["neg",-2.5e-7]}
+{"table":"vals","rowid":34,"values":["e15",1000000000000000]}
+{"table":"vals","rowid":35,"values":["e16",1.2345678901234568e+17]}
+{"table":"vals","rowid":36,"values":["empty",""]}
+{"table":"vals","rowid":37,"values":["text","abc"]}
+{"table":"vals","rowid":38,"values":["utf8","h\u00e9llo \u2603 \ud83d\ude00"]}
+{"table":"vals","rowid":39,"values":["quotes","a\"b\\c\/d\n\t\u0001"]}
+{"table":"vals","rowid":40,"values":["blob0",{"blob":""}]}
+{"table":"vals","rowid":41,"values":["blob",{"blob":"00ff10"}]}
+{"table":"vals","rowid":42,"values":["blobtext",{"blob":"78797a"}]}
+{"table":"typed","rowid":-5,"values":[null,0,1.0e-5,"neg rowid",1000,{"blob":""}]}
+{"table":"typed","rowid":1,"values":[null,42,1.5,"x",7,{"blob":"01"}]}
+{"table":"typed","rowid":7,"values":[null,-3,-0.25,"",2.5,null]}
+{"table":"typed","rowid":9223372036854775807,"values":[null,null,null,null,12,"text-in-blob"]}
+{"table":"norowalias","rowid":1,"values":[null,"a"]}
+{"table":"norowalias","rowid":2,"values":[null,"b"]}
+{"table":"norowalias","rowid":3,"values":[null,"c"]}

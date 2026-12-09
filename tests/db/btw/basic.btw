@@ -1,0 +1,63 @@
+# Every operation of `laravel __btw` once, on a small page size (overflow
+# chains, balancing, interior index entries, savepoints, drop / clear).
+pagesize 512
+begin
+table t
+index ti t
+index td t desc
+index tn t nocase
+ins t 1 i:42 10
+ins t 2 s:hello 20
+ins t 3 n 0
+ins t -7 f:400921fb54442d18 3
+ins t 9223372036854775807 x:00ff10 1
+ins t -9223372036854775808 i:-9223372036854775808 2
+ins t 4 S:3000:q 700
+ins t 5 X:2000:fe 2100
+ins t 6 s:HELLO 5
+ins t 7 s:Hello 5
+commit
+count t
+begin
+spopen
+ins t 2 s:replaced 3000
+del t 3
+spopen
+delrange t 4 7
+sprollback 1
+count t
+sprelease 0
+uv 1234
+appid -99
+commit
+begin
+table u
+ins u 1 i:1 4000
+ins u 2 i:2 4000
+rollback
+count t
+begin
+table big
+index bigi big
+ins big 10 S:600:a 30
+ins big 20 S:601:b 30
+ins big 30 S:602:c 30
+ins big 40 S:603:d 30
+ins big 50 S:604:e 30
+ins big 60 S:605:f 30
+ins big 70 S:606:g 30
+ins big 80 S:607:h 30
+ins big 90 S:608:i 30
+ins big 100 S:609:j 30
+ins big 110 S:610:k 30
+ins big 120 S:611:l 30
+delrange big 30 90
+del big 110
+commit
+count big
+begin
+clear big
+ins big 1 s:again 1
+drop t
+commit
+count big

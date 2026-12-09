@@ -1,0 +1,26 @@
+27
+19
+3
+15
+--- state
+table t2_920 t2_920 CREATE TABLE t2_920(a, b)
+index i_t2_920_286 t2_920 CREATE INDEX i_t2_920_286 ON t2_920(a DESC)
+table t3_140 t3_140 CREATE TABLE t3_140(a, b)
+index i_t2_920_449 t2_920 CREATE INDEX i_t2_920_449 ON t2_920(a)
+table t4_924 t4_924 CREATE TABLE t4_924(a, b)
+index i_t4_924_5950 t4_924 CREATE INDEX i_t4_924_5950 ON t4_924(a COLLATE NOCASE)
+index i_t2_920_3256 t2_920 CREATE INDEX i_t2_920_3256 ON t2_920(a COLLATE NOCASE)
+index i_t3_140_3059 t3_140 CREATE INDEX i_t3_140_3059 ON t3_140(a)
+index i_t4_924_7927 t4_924 CREATE INDEX i_t4_924_7927 ON t4_924(a)
+index i_t4_924_9106 t4_924 CREATE INDEX i_t4_924_9106 ON t4_924(a)
+index i_t3_140_962 t3_140 CREATE INDEX i_t3_140_962 ON t3_140(a DESC)
+table t7_362 t7_362 CREATE TABLE t7_362(a, b)
+count t2_920: 27
+count t3_140: 19
+count t4_924: 3
+count t7_362: 15
+dump: 1650183106 151813
+user_version: 0
+application_id: -47927187
+page_size: 512
+integrity_check: ok

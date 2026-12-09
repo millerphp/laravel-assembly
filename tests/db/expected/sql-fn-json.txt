@@ -1,0 +1,54 @@
+[{"a":"{\"a\":[1,2.5,\"x\"],\"b\":null}","b":"{\"a\":1,\"b\":31,\"c\":[1,2],\"d\":0.5,\"e\":9e999}","c":"\"\u00e9\ud83d\ude00\"","d":"12","e":"[]","f":"null"}]
+{"error":"SQLSTATE[HY000]: General error: 1 malformed JSON"}
+{"error":"SQLSTATE[HY000]: General error: 1 malformed JSON"}
+[{"a":1,"b":0,"c":1,"d":1,"e":0,"f":null,"g":0,"h":1}]
+{"error":"SQLSTATE[HY000]: General error: 1 FLAGS parameter to json_valid() must be between 1 and 15"}
+{"error":"SQLSTATE[HY000]: General error: 1 FLAGS parameter to json_valid() must be between 1 and 15"}
+[{"a":0,"b":5,"c":6,"d":1,"e":4,"f":null}]
+[{"a":"[]","b":"[1,2.5,\"x\",null,[1],\"[2]\"]","c":"[1.0e+300,0.0,0.1,9223372036854775807]","d":"[{\"k\":1}]"}]
+[{"a":"[null]"}]
+[{"a":"{}","b":"{\"a\":1,\"b\":\"two\",\"c\":null,\"d\":{\"e\":[]},\"a\":2}","c":"{\"q\\\"k\":\"v\\\\\"}"}]
+{"error":"SQLSTATE[HY000]: General error: 1 json_object() requires an even number of arguments"}
+{"error":"SQLSTATE[HY000]: General error: 1 json_object() labels must be TEXT"}
+[{"a":"\"a\\\"b\\\\c\"","b":"3","c":"1.5","d":"null","e":"[1,2]","f":"\"[1, 2]\"","g":"\"\\u0001\\n\\t\""}]
+[{"a":3,"b":2,"c":0,"d":0,"e":null,"f":"null"}]
+[{"a":"object","b":"array","c":"integer","d":"real","e":"text","f":"true","g":"null","h":"null"}]
+[{"a":"x","b":"[10,20]","c":20,"d":"[1,2,null]","e":"null","f":5,"g":6}]
+[{"a":1.5,"b":1,"c":"null","d":1.2345678901234567e+19,"e":16,"f":"A\n"}]
+{"error":"SQLSTATE[HY000]: General error: 1 bad JSON path: 'a'"}
+[{"a":null}]
+{"error":"SQLSTATE[HY000]: General error: 1 malformed JSON"}
+[{"a":"{\"b\":[1,2]}","b":"{\"b\":[1,2]}","c":"2","d":1,"e":"\"s\"","f":"s","g":null,"h":7}]
+[{"a":"null","b":"null","c":"null","d":1,"e":1,"f":"[2,3]","g":3}]
+[{"a":"{\"a\":2,\"b\":\"x\",\"c\":[1],\"d\":\"[1]\"}","b":"{\"a\":1,\"b\":3}","c":"{\"a\":2}","d":"[1,2,3]","e":"[1,2,[4,5]]","f":"{\"x\":{\"y\":1}}","g":"\"v\""}]
+[{"a":"{\"a\":[1,null,9]}","b":"{\"a\":1}","c":"[1,2]","d":"{\"a\":1,\"b\":2}","e":"{\"a\":1,\"new key\":\"v\"}","f":"{\"a\":1.5,\"b\":1.0e+300}"}]
+{"error":"SQLSTATE[HY000]: General error: 1 json_set() needs an odd number of arguments"}
+{"error":"SQLSTATE[HY000]: General error: 1 bad JSON path: 'bad'"}
+{"error":"SQLSTATE[HY000]: General error: 1 malformed JSON"}
+[{"a":"[null]"}]
+[{"a":"{\"b\":[1,2,3]}","b":"{\"a\":1,\"b\":[3]}","c":"[1,2]","d":"[1,2,3]","e":"null","f":"{\"a\":1}","g":"null"}]
+{"error":"SQLSTATE[HY000]: General error: 1 bad JSON path: '$a'"}
+[{"a":"{\"a\":\"z\",\"c\":{\"d\":\"e\"}}","b":"{\"a\":1,\"b\":{\"c\":{}}}","c":"{\"a\":1}","d":"[1]","e":"{\"a\":1}","f":"\"s\""}]
+{"error":"SQLSTATE[HY000]: General error: 1 malformed JSON"}
+[{"a":"[120,42,7,300]","b":"[\"Hello World\",\"Notes on the Engine\",\"Computable Numbers\",\"Debugging\"]","c":"[\"2024-01-02 08:00:00\",\"2024-01-10 08:00:00\",null,\"2024-03-02 08:00:00\"]","d":"[{\"id\":1,\"v\":120},{\"id\":2,\"v\":42},{\"id\":3,\"v\":7},{\"id\":4,\"v\":300}]"}]
+[{"a":"{\"hello-world\":120,\"notes-on-the-engine\":42}","b":"{\"Ada Lovelace\":[\"ada@example.com\",1],\"Ada Lovelace\":[\"ada@example.com\",1]}"}]
+[{"a":"[]","b":"{}"}]
+[{"user_id":1,"ids":"[1,2]","m":"{\"hello-world\":120,\"notes-on-the-engine\":42}"},{"user_id":2,"ids":"[3]","m":"{\"computable-numbers\":7}"},{"user_id":3,"ids":"[4]","m":"{\"debugging\":300}"}]
+[{"a":"[1.5,null,\"a\\\"b\",1.0e+300]"}]
+[{"j":"{\"user\":\"Ada Lovelace\",\"posts\":[\"Hello World\",\"Notes on the Engine\"]}"},{"j":"{\"user\":\"Alan Turing\",\"posts\":[\"Computable Numbers\"]}"},{"j":"{\"user\":\"Grace Hopper\",\"posts\":[\"Debugging\"]}"}]
+[{"key":"a","value":1,"type":"integer","atom":1,"id":2,"parent":null,"fullkey":"$.a","path":"$"},{"key":"b","value":"[2,3]","type":"array","atom":null,"id":6,"parent":null,"fullkey":"$.b","path":"$"},{"key":"c","value":"{\"d\":\"x\"}","type":"object","atom":null,"id":13,"parent":null,"fullkey":"$.c","path":"$"},{"key":"e","value":null,"type":"null","atom":null,"id":20,"parent":null,"fullkey":"$.e","path":"$"},{"key":"f","value":1,"type":"true","atom":1,"id":23,"parent":null,"fullkey":"$.f","path":"$"},{"key":"g","value":1.5,"type":"real","atom":1.5,"id":26,"parent":null,"fullkey":"$.g","path":"$"}]
+[{"key":0,"value":10,"type":"integer","atom":10,"id":2,"parent":null,"fullkey":"$[0]","path":"$"},{"key":1,"value":"s","type":"text","atom":"s","id":5,"parent":null,"fullkey":"$[1]","path":"$"},{"key":2,"value":"[1,2]","type":"array","atom":null,"id":7,"parent":null,"fullkey":"$[2]","path":"$"},{"key":3,"value":"{\"k\":\"v\"}","type":"object","atom":null,"id":12,"parent":null,"fullkey":"$[3]","path":"$"}]
+[{"key":0,"value":1,"type":"integer","atom":1,"id":9,"parent":null,"fullkey":"$.a.b[0]","path":"$.a.b"},{"key":1,"value":2,"type":"integer","atom":2,"id":11,"parent":null,"fullkey":"$.a.b[1]","path":"$.a.b"},{"key":2,"value":"{\"c\":3}","type":"object","atom":null,"id":13,"parent":null,"fullkey":"$.a.b[2]","path":"$.a.b"}]
+[{"key":null,"value":5,"type":"integer","atom":5,"id":0,"parent":null,"fullkey":"$","path":"$"}]
+[{"key":null,"value":"{\"a\":1,\"b\":[2,{\"c\":3}],\"x y\":{\"\":4}}","type":"object","atom":null,"id":0,"parent":null,"fullkey":"$","path":"$"},{"key":"a","value":1,"type":"integer","atom":1,"id":2,"parent":0,"fullkey":"$.a","path":"$"},{"key":"b","value":"[2,{\"c\":3}]","type":"array","atom":null,"id":6,"parent":0,"fullkey":"$.b","path":"$"},{"key":0,"value":2,"type":"integer","atom":2,"id":9,"parent":6,"fullkey":"$.b[0]","path":"$.b"},{"key":1,"value":"{\"c\":3}","type":"object","atom":null,"id":11,"parent":6,"fullkey":"$.b[1]","path":"$.b"},{"key":"c","value":3,"type":"integer","atom":3,"id":12,"parent":11,"fullkey":"$.b[1].c","path":"$.b[1]"},{"key":"x y","value":"{\"\":4}","type":"object","atom":null,"id":16,"parent":0,"fullkey":"$.\"x y\"","path":"$"},{"key":"","value":4,"type":"integer","atom":4,"id":21,"parent":16,"fullkey":"$.\"x y\".\"\"","path":"$.\"x y\""}]
+[{"key":"b","value":"[1,2,{\"c\":3}]","type":"array","atom":null,"id":6,"parent":null,"fullkey":"$.a.b","path":"$.a"},{"key":0,"value":1,"type":"integer","atom":1,"id":9,"parent":6,"fullkey":"$.a.b[0]","path":"$.a.b"},{"key":1,"value":2,"type":"integer","atom":2,"id":11,"parent":6,"fullkey":"$.a.b[1]","path":"$.a.b"},{"key":2,"value":"{\"c\":3}","type":"object","atom":null,"id":13,"parent":6,"fullkey":"$.a.b[2]","path":"$.a.b"},{"key":"c","value":3,"type":"integer","atom":3,"id":14,"parent":13,"fullkey":"$.a.b[2].c","path":"$.a.b[2]"}]
+[{"key":0,"value":1,"type":"integer","fullkey":"$[0][0]","path":"$[0]"},{"key":0,"value":2,"type":"integer","fullkey":"$[0][1][0]","path":"$[0][1]"},{"key":0,"value":3,"type":"integer","fullkey":"$[1].k[0]","path":"$[1].k"}]
+[{"n":0}]
+{"error":"SQLSTATE[HY000]: General error: 1 bad JSON path: 'bad'"}
+{"error":"SQLSTATE[HY000]: General error: 1 malformed JSON"}
+[{"id":1,"tag":"hello-world"},{"id":1,"tag":120},{"id":2,"tag":"notes-on-the-engine"},{"id":2,"tag":42}]
+[{"title":"Hello World","v":120,"t":"Hello World"},{"title":"Notes on the Engine","v":42,"t":"Notes on the Engine"},{"title":"Debugging","v":300,"t":"Debugging"}]
+[{"a":"[120,42,7,300]","b":4}]
+[{"a":"{\"a\":{\"b\":[1,2]}}","b":"{\"a\":\"{\\\"b\\\":[1,2]}\"}","c":"[[1,2]]","d":"[\"s\"]"}]
+[{"a":2001,"b":1001}]
+[{"a":1,"b":0}]

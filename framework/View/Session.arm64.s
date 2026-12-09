@@ -190,7 +190,7 @@ FN _fn_old
     mov x0, #4
     bl _arr_new
     mov x19, x0
-    LDG x20, _sess_cur
+    TLDG x20, T_sess_cur
     cbz x20, 8f
     add x21, x20, #S_DATA           // cursor
     ldr x9, [x20, #S_DLEN]

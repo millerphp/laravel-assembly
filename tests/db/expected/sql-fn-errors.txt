@@ -1,0 +1,15 @@
+{"error":"SQLSTATE[HY000]: General error: 1 integer overflow"}
+{"error":"SQLSTATE[HY000]: General error: 1 integer overflow"}
+{"error":"SQLSTATE[HY000]: General error: 1 integer overflow"}
+{"error":"SQLSTATE[HY000]: General error: 1 second argument to likelihood() must be a constant between 0.0 and 1.0"}
+{"error":"SQLSTATE[HY000]: General error: 1 second argument to likelihood() must be a constant between 0.0 and 1.0"}
+{"error":"SQLSTATE[HY000]: General error: 1 second argument to likelihood() must be a constant between 0.0 and 1.0"}
+{"error":"SQLSTATE[HY000]: General error: 1 second argument to likelihood() must be a constant between 0.0 and 1.0"}
+[{"a":1,"b":"EFBFBD"}]
+{"error":"SQLSTATE[22001]: String data, right truncated: 18 string or blob too big"}
+[{"printf('%.*c', 2000000000, 'x')":null}]
+[{"a":"","b":"abc"}]
+[{"a":2,"b":2}]
+[{"a":null,"b":null,"c":null}]
+[{"a":null,"b":"AB","c":null}]
+[{"a":null,"b":null,"c":null,"d":null,"e":null}]

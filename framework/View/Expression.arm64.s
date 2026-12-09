@@ -23,13 +23,64 @@
 
 SECTION_DATA
 .p2align 3
-.globl _expr_skip
-_expr_skip:  .quad 0
-_expr_depth: .quad 0
 
 SECTION_CSTRING
 l_x_eol:    .byte 10, 0
 l_x_scalar: .asciz "scalar"
+l_xc_inf: .asciz "inf"
+l_xc_nan: .asciz "nan"
+l_xc_m_pi: .asciz "m_pi"
+l_xc_m_e: .asciz "m_e"
+l_xc_m_sqrt2: .asciz "m_sqrt2"
+l_xc_m_pi_2: .asciz "m_pi_2"
+l_xc_m_pi_4: .asciz "m_pi_4"
+l_xc_m_1_pi: .asciz "m_1_pi"
+l_xc_m_2_pi: .asciz "m_2_pi"
+l_xc_m_ln2: .asciz "m_ln2"
+l_xc_m_ln10: .asciz "m_ln10"
+l_xc_m_log2e: .asciz "m_log2e"
+l_xc_m_log10e: .asciz "m_log10e"
+l_xc_m_sqrt1_2: .asciz "m_sqrt1_2"
+l_xc_php_float_epsilon: .asciz "php_float_epsilon"
+l_xc_php_float_max: .asciz "php_float_max"
+l_xc_php_float_min: .asciz "php_float_min"
+l_xc_php_float_dig: .asciz "php_float_dig"
+l_xc_php_int_min: .asciz "php_int_min"
+l_xc_php_int_size: .asciz "php_int_size"
+l_xc_php_round_half_up: .asciz "php_round_half_up"
+l_xc_php_round_half_down: .asciz "php_round_half_down"
+l_xc_php_round_half_even: .asciz "php_round_half_even"
+l_xc_php_round_half_odd: .asciz "php_round_half_odd"
+
+SECTION_DATA
+.p2align 3
+// float and int constants: name, type, value (names compare case-insensitively)
+l_x_consts:
+    .quad l_xc_inf, 9, 0x7ff0000000000000
+    .quad l_xc_nan, 9, 0x7ff8000000000000
+    .quad l_xc_m_pi, 9, 0x400921fb54442d18
+    .quad l_xc_m_e, 9, 0x4005bf0a8b145769
+    .quad l_xc_m_sqrt2, 9, 0x3ff6a09e667f3bcd
+    .quad l_xc_m_pi_2, 9, 0x3ff921fb54442d18
+    .quad l_xc_m_pi_4, 9, 0x3fe921fb54442d18
+    .quad l_xc_m_1_pi, 9, 0x3fd45f306dc9c883
+    .quad l_xc_m_2_pi, 9, 0x3fe45f306dc9c883
+    .quad l_xc_m_ln2, 9, 0x3fe62e42fefa39ef
+    .quad l_xc_m_ln10, 9, 0x40026bb1bbb55516
+    .quad l_xc_m_log2e, 9, 0x3ff71547652b82fe
+    .quad l_xc_m_log10e, 9, 0x3fdbcb7b1526e50e
+    .quad l_xc_m_sqrt1_2, 9, 0x3fe6a09e667f3bcd
+    .quad l_xc_php_float_epsilon, 9, 0x3cb0000000000000
+    .quad l_xc_php_float_max, 9, 0x7fefffffffffffff
+    .quad l_xc_php_float_min, 9, 0x10000000000000
+    .quad l_xc_php_float_dig, 2, 0xf
+    .quad l_xc_php_int_min, 2, 0x8000000000000000
+    .quad l_xc_php_int_size, 2, 0x8
+    .quad l_xc_php_round_half_up, 2, 0x1
+    .quad l_xc_php_round_half_down, 2, 0x2
+    .quad l_xc_php_round_half_even, 2, 0x3
+    .quad l_xc_php_round_half_odd, 2, 0x4
+    .quad 0
 
 // ---------------------------------------------------------------------------
 //  Macros
@@ -66,19 +117,19 @@ Lpk1_\@:
 .endm
 
 .macro SKIP_ON
-    LA x9, _expr_skip
+    TLA x9, T_expr_skip
     mov x10, #1
     str x10, [x9]
 .endm
 
 .macro SKIP_OFF
-    LA x9, _expr_skip
+    TLA x9, T_expr_skip
     str xzr, [x9]
 .endm
 
 // branch to \label if the skip flag is up
 .macro IF_SKIP label
-    LDG x9, _expr_skip
+    TLDG x9, T_expr_skip
     cbnz x9, \label
 .endm
 
@@ -132,7 +183,7 @@ FN _expr_eval
     ENTER
     mov x27, x0
     add x28, x0, x1
-    LDG x19, _expr_skip
+    TLDG x19, T_expr_skip
     SKIP_OFF
     bl Lx_or
     mov x20, x0
@@ -142,8 +193,8 @@ FN _expr_eval
     cmp x27, x28
     b.hs 1f
     ERR "syntax error, unexpected input after expression"
-1:  STG x19, _expr_skip, x9
-    LDG x9, _val_error
+1:  TSTG x19, T_expr_skip, x9
+    TLDG x9, T_val_error
     cbnz x9, 2f
     cmp x20, #V_UNDEF
     b.eq 2f
@@ -159,12 +210,12 @@ FN _expr_exec
     ENTER
     mov x27, x0
     add x28, x0, x1
-    LDG x19, _expr_skip
+    TLDG x19, T_expr_skip
     SKIP_OFF
 1:  bl Lx_ws
     cmp x27, x28
     b.hs 9f
-    LDG x9, _val_error
+    TLDG x9, T_val_error
     cbnz x9, 9f
     PEEK w9, 0
     cmp w9, #59                     // ';'
@@ -181,17 +232,17 @@ FN _expr_exec
     add x27, x27, #1
     b 1b
 3:  ERR "syntax error, expected ';'"
-9:  STG x19, _expr_skip, x9
+9:  TSTG x19, T_expr_skip, x9
     LEAVE
 
 // void _expr_assign(lv_ptr, lv_len, t, a, b)
 FN _expr_assign
     ENTER
-    LDG x19, _expr_skip
+    TLDG x19, T_expr_skip
     SKIP_OFF
     add x1, x0, x1
     bl Lx_store_lv
-    STG x19, _expr_skip, x9
+    TSTG x19, T_expr_skip, x9
     LEAVE
 
 // ===========================================================================
@@ -410,7 +461,7 @@ Lx_readvar:
 // or — the top level; also guards the recursion depth
 Lx_or:
     PRO
-    LA x9, _expr_depth
+    TLA x9, T_expr_depth
     ldr x10, [x9]
     add x10, x10, #1
     str x10, [x9]
@@ -423,7 +474,7 @@ Lx_or:
     b 9f
 8:  ERR "expression nested too deeply"
     NULL3
-9:  LA x9, _expr_depth
+9:  TLA x9, T_expr_depth
     ldr x10, [x9]
     sub x10, x10, #1
     str x10, [x9]
@@ -672,7 +723,7 @@ Lx_bin:
 // unary ! - + @ and casts; operand binds tighter than * / %, looser than **
 Lx_unary:
     PRO
-    LA x9, _expr_depth
+    TLA x9, T_expr_depth
     ldr x10, [x9]
     add x10, x10, #1
     str x10, [x9]
@@ -714,25 +765,19 @@ Lu_neg:
     add x27, x27, #1
     bl Lx_unary
     IF_SKIP Lu_null
-    mov x3, x0
-    mov x4, x1
-    mov x5, x2
-    mov x0, #V_INT
-    mov x1, #0
-    mov x2, #0
-    bl _val_sub
+    mov x3, #V_INT                  // PHP compiles -x as x * -1
+    mov x4, #-1
+    mov x5, #0
+    bl _val_mul
     b Lu_out
 Lu_pos:
     add x27, x27, #1
     bl Lx_unary
     IF_SKIP Lu_null
-    mov x3, x0
-    mov x4, x1
-    mov x5, x2
-    mov x0, #V_INT
-    mov x1, #0
-    mov x2, #0
-    bl _val_add
+    mov x3, #V_INT                  // and +x as x * 1
+    mov x4, #1
+    mov x5, #0
+    bl _val_mul
     b Lu_out
 Lu_at:
     add x27, x27, #1
@@ -759,6 +804,17 @@ Lu_paren:
     mov x0, x20
     mov x1, x21
     LSTR x2, "integer"
+    bl Lx_ieq
+    cbnz x0, Lu_cast
+    mov x22, #6
+    mov x0, x20
+    mov x1, x21
+    LSTR x2, "float"
+    bl Lx_ieq
+    cbnz x0, Lu_cast
+    mov x0, x20
+    mov x1, x21
+    LSTR x2, "double"
     bl Lx_ieq
     cbnz x0, Lu_cast
     mov x22, #2
@@ -798,10 +854,17 @@ Lu_cast:
     bl Lx_unary
     IF_SKIP Lu_null
     cmp x22, #1
-    b.ne 1f
+    b.ne 6f
     bl _val_to_int
     mov x1, x0
     mov x0, #V_INT
+    mov x2, #0
+    b Lu_out
+6:  cmp x22, #6
+    b.ne 1f
+    bl _val_to_float
+    mov x1, x0
+    mov x0, #V_FLOAT
     mov x2, #0
     b Lu_out
 1:  cmp x22, #2
@@ -830,7 +893,7 @@ Lu_deep:
 Lu_null:
     NULL3
 Lu_out:
-    LA x9, _expr_depth
+    TLA x9, T_expr_depth
     ldr x10, [x9]
     sub x10, x10, #1
     str x10, [x9]
@@ -958,7 +1021,7 @@ Lx_post:
 Lx_primary:
     stp x29, x30, [sp, #-16]!
     mov x29, sp
-    LDG x9, _val_error
+    TLDG x9, T_val_error
     cbnz x9, Lp_null
     bl Lx_ws
     PEEK w9, 0
@@ -967,7 +1030,14 @@ Lx_primary:
     sub w10, w9, #48
     cmp w10, #9
     b.ls Lp_num
-    cmp w9, #39                     // '
+    cmp w9, #46                     // .5
+    b.ne 1f
+    PEEK w10, 1
+    sub w10, w10, #48
+    cmp w10, #9
+    b.ls Lp_num
+    PEEK w9, 0
+1:  cmp w9, #39                     // '
     b.eq Lp_sq
     cmp w9, #34                     // "
     b.eq Lp_dq
@@ -1095,7 +1165,7 @@ Lv_assign:
 6:  bl _val_pow
 7:  SAVE3
 Lv_store:
-    LDG x9, _val_error
+    TLDG x9, T_val_error
     cbnz x9, Lv_null
     mov x0, x22
     mov x1, x24
@@ -1134,7 +1204,7 @@ Lv_postinc:                         // $lv++ / $lv-- : store new, yield old
     SAVE3
     mov x3, x23
     bl Lx_incdec
-    LDG x9, _val_error
+    TLDG x9, T_val_error
     cbnz x9, Lv_null
     mov x2, x0
     mov x3, x1
@@ -1173,7 +1243,7 @@ Lx_preinc:
     bl Lx_eval_span
     mov x3, x23
     bl Lx_incdec
-    LDG x9, _val_error
+    TLDG x9, T_val_error
     cbnz x9, 9f
     SAVE3
     mov x2, x0
@@ -1207,6 +1277,8 @@ Lx_incdec:
     EPI
 3:  cmp x0, #V_INT
     b.eq 5f
+    cmp x0, #V_FLOAT
+    b.eq 5f
     cmp x0, #V_STR
     b.ne 7f
     SAVE3
@@ -1238,7 +1310,7 @@ Lx_probe:
     PRO
     mov x19, x27
     mov x21, x27                    // lvalue end (until the chain is read)
-    LDG x20, _expr_skip
+    TLDG x20, T_expr_skip
     SKIP_ON
 1:  bl Lx_ws
     PEEK w9, 0
@@ -1335,7 +1407,7 @@ Lx_probe:
 8:  mov x27, x19
     mov x0, #0
     mov x1, x21
-9:  LA x9, _expr_skip
+9:  TLA x9, T_expr_skip
     str x20, [x9]
     EPI
 
@@ -1391,7 +1463,7 @@ Ls_loop:
     bl Lx_ws
     cmp x27, x28
     b.hs Ls_final
-    LDG x9, _val_error
+    TLDG x9, T_val_error
     cbnz x9, Ls_out
     PEEK w9, 0
     cmp w9, #91                     // [
@@ -1452,7 +1524,7 @@ Ls_index:
     mov x25, x0
     b Ls_loop
 Ls_final:
-    LDG x9, _val_error
+    TLDG x9, T_val_error
     cbnz x9, Ls_out
     mov x0, x25
     mov x1, x19
@@ -1510,11 +1582,18 @@ Lx_vivify:
     ldp x29, x30, [sp], #32
     ret
 
-// integer literal: decimal, 0x hex, 0b binary, 0o / leading-0 octal, '_'
+// number literal: decimal, 0x hex, 0b binary, 0o / leading-0 octal, '_'
+// separators; floats 1.5 .5 1. 1e3 1_000.5 1E-3; an integer literal past
+// int64 is a float (decimal: strtod; others: accumulated as a double)
 Lx_num:
     PRO
+    mov x21, x27                    // start
     mov x19, #0
     mov x20, #10
+    mov x22, #0                     // int64 overflow
+    mov x23, #0                     // the value as a double (bits)
+    mov x24, #0                     // leading-0 octal (may still be a float)
+    mov x25, #0                     // ... with an 8 or 9 in it
     PEEK w9, 0
     cmp w9, #48
     b.ne 2f
@@ -1539,6 +1618,7 @@ Lx_num:
     cmp w12, #9
     b.hi 2f
     mov x20, #8
+    mov x24, #1
 2:  PEEK w9, 0
     cmp w9, #95                     // _
     b.ne 3f
@@ -1554,18 +1634,139 @@ Lx_num:
     cmp w10, #35
     b.hi 5f
 4:  cmp x10, x20
+    b.lo 41f
+    cbz x24, 5f                     // 08 / 09: only valid before . or e
+    cmp w10, #10
     b.hs 5f
-    madd x19, x19, x20, x10
+    mov x25, #1
     add x27, x27, #1
     b 2b
-5:  cmp w9, #46                     // 1.5 — there are no floats
-    b.ne 6f
+41: umulh x11, x19, x20             // value * base + digit, unsigned
+    mul x12, x19, x20
+    adds x12, x12, x10
+    cinc x11, x11, cs
+    cmp x11, #0
+    ccmp x12, #0, #8, eq
+    b.ge 42f                        // still below 2^63
+    mov x22, #1
+42: mov x19, x12
+    ucvtf d1, x20                   // double = double * base + digit
+    fmov d0, x23
+    fmul d0, d0, d1
+    ucvtf d1, x10
+    fadd d0, d0, d1
+    fmov x23, d0
+    add x27, x27, #1
+    b 2b
+5:  cmp x20, #10                    // . or e: a float (decimal / leading 0)
+    b.eq 51f
+    cbz x24, 7f
+51: PEEK w9, 0
+    cmp w9, #46                     // .
+    b.ne 54f
     PEEK w10, 1
-    sub w10, w10, #48
+    sub w11, w10, #48
+    cmp w11, #9
+    b.ls 52f
+    cmp w10, #46                    // "1." — unless a name, string or
+    b.eq 7f                         // variable follows (concatenation)
+    cmp w10, #36
+    b.eq 7f
+    cmp w10, #39
+    b.eq 7f
+    cmp w10, #34
+    b.eq 7f
+    cmp w10, #95
+    b.eq 7f
+    orr w11, w10, #0x20
+    cmp w11, #101                   // "1.e3" is a float
+    b.ne 521f
+    PEEK w12, 2
+    cmp w12, #43
+    b.eq 522f
+    cmp w12, #45
+    b.ne 523f
+522: PEEK w12, 3
+523: sub w12, w12, #48
+    cmp w12, #9
+    b.ls 52f
+521: sub w11, w11, #97
+    cmp w11, #25
+    b.ls 7f
+    cmp w10, #127
+    b.hi 7f
+52: add x27, x27, #1
+53: PEEK w9, 0                      // fraction digits
+    cmp w9, #95
+    b.eq 531f
+    sub w10, w9, #48
     cmp w10, #9
-    b.hi 6f
-    ERR "floating point numbers are not supported"
-6:  mov x0, #V_INT
+    b.hi 54f
+531: add x27, x27, #1
+    b 53b
+54: orr w9, w9, #0x20               // exponent
+    cmp w9, #101
+    b.ne 56f
+    PEEK w10, 1
+    mov x11, #1
+    cmp w10, #43
+    b.eq 541f
+    cmp w10, #45
+    b.ne 542f
+541: PEEK w10, 2
+    mov x11, #2
+542: sub w10, w10, #48
+    cmp w10, #9
+    b.hi 56f
+    add x27, x27, x11
+55: PEEK w9, 0
+    cmp w9, #95
+    b.eq 551f
+    sub w10, w9, #48
+    cmp w10, #9
+    b.hi 56f
+551: add x27, x27, #1
+    b 55b
+56: mov x10, x21                    // a '.' or 'e' in the token: a float
+57: cmp x10, x27
+    b.hs 7f
+    ldrb w11, [x10], #1
+    cmp w11, #46
+    b.eq 60f
+    orr w11, w11, #0x20
+    cmp w11, #101
+    b.eq 60f
+    b 57b
+60: sub x0, x27, x21                // strtod on the digits without '_'
+    add x0, x0, #1
+    bl _arena_alloc
+    cbz x0, 8f
+    mov x9, x0
+    mov x10, x21
+61: cmp x10, x27
+    b.hs 62f
+    ldrb w11, [x10], #1
+    cmp w11, #95
+    b.eq 61b
+    strb w11, [x9], #1
+    b 61b
+62: sub x1, x9, x0
+    bl _flt_strtod
+    mov x1, x0
+    mov x0, #V_FLOAT
+    mov x2, #0
+    EPI
+7:  cbz x25, 71f                    // octal with a stray 8 / 9
+    ERR "Invalid numeric literal"
+    b 8f
+71: cbz x22, 8f
+    cmp x20, #10
+    b.eq 60b
+    mov x0, #V_FLOAT                // past int64 in hex / octal / binary
+    mov x1, x23
+    mov x2, #0
+    EPI
+8:  mov x0, #V_INT
     mov x1, x19
     mov x2, #0
     EPI
@@ -2150,7 +2351,19 @@ Lx_namex:
     LSTR x2, "str_pad_both"
     bl Lx_ieq
     cbnz x0, 71f
-    ERR "Undefined constant"
+    LA x21, l_x_consts
+72: ldr x2, [x21]
+    cbz x2, 73f
+    mov x0, x19
+    mov x1, x20
+    bl Lx_ieq
+    cbnz x0, 74f
+    add x21, x21, #24
+    b 72b
+74: ldp x0, x1, [x21, #8]
+    mov x2, #0
+    EPI
+73: ERR "Undefined constant"
     b Ln_null
 71: mov x1, x21
 Ln_int:
@@ -2300,7 +2513,7 @@ Lx_fcall:
     bl Lx_args
     mov x21, x0
     IF_SKIP 9f
-    LDG x9, _val_error
+    TLDG x9, T_val_error
     cbnz x9, 9f
     mov x0, x19
     mov x1, x20
@@ -2327,7 +2540,7 @@ Lx_mcall:
     bl Lx_args
     mov x21, x0
     IF_SKIP 9f
-    LDG x9, _val_error
+    TLDG x9, T_val_error
     cbnz x9, 9f
     mov x0, sp
     mov x1, x19
@@ -2547,6 +2760,18 @@ Lo_cmp:
     mov x2, #0
     ldp x29, x30, [sp], #16
     ret
+// leaf: (x0..x2) <-> (x3..x5)
+Lo_swap:
+    mov x9, x0
+    mov x10, x1
+    mov x11, x2
+    mov x0, x3
+    mov x1, x4
+    mov x2, x5
+    mov x3, x9
+    mov x4, x10
+    mov x5, x11
+    ret
 Lo_lt:
     stp x29, x30, [sp, #-16]!
     mov x29, sp
@@ -2561,19 +2786,21 @@ Lo_le:
     cmp w0, #0
     cset x0, le
     b Lo_bool
-Lo_gt:
+Lo_gt:                              // a > b is b < a (PHP swaps the operands)
     stp x29, x30, [sp, #-16]!
     mov x29, sp
+    bl Lo_swap
     bl _val_compare
     cmp w0, #0
-    cset x0, gt
+    cset x0, lt
     b Lo_bool
 Lo_ge:
     stp x29, x30, [sp, #-16]!
     mov x29, sp
+    bl Lo_swap
     bl _val_compare
     cmp w0, #0
-    cset x0, ge
+    cset x0, le
 Lo_bool:
     cmp x0, #0
     cset x1, ne

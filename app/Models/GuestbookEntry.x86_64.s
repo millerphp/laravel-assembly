@@ -2,13 +2,76 @@
 #  App\Models\GuestbookEntry — in-memory, newest first, capped at 50 rows.
 #  Each entry owns a fixed GB_SLOT-byte slot, recycled ring-buffer style.
 #  Storage and seed rows: database/tables/guestbook_entries.s
+#
+#  Threads (phase T): the table is shared; _gb_mutex guards it. A reader gets
+#  a snapshot on the request arena (the rows and their strings), so a
+#  concurrent create recycling a slot never changes a page being rendered.
 # ============================================================================
 .include "laravel.inc"
 .include "database/schema.inc"
 
+SECTION_DATA
+.p2align 3
+_gb_mutex: .quad 0
+
+# coll _GuestbookEntry_all() — a snapshot of the table (request arena)
 FN _GuestbookEntry_all
+    ENTER
+    # room for the most rows there can be, taken before locking (an arena
+    # failure unwinds through _mem_catch: never with the mutex held)
+    mov edi, 32 + GB_MAX_ENTRIES * GB_NFIELDS * 8 + GB_MAX_ENTRIES * GB_SLOT
+    call _arena_alloc
+    mov rbx, rax                            # [header 32][rows][slots]
+    LA rdi, _gb_mutex
+    call _mutex_lock
     LA rax, _GuestbookEntry_table
-    ret
+    mov rcx, qword ptr [rax]                # count
+    mov qword ptr [rbx], rcx
+    mov rdx, qword ptr [rax + 8]            # nfields
+    mov qword ptr [rbx + 8], rdx
+    mov rdx, qword ptr [rax + 16]           # fields
+    mov qword ptr [rbx + 16], rdx
+    lea rdx, [rbx + 32]                     # rows
+    mov qword ptr [rbx + 24], rdx
+    mov r12, rcx                            # rows left
+    mov r13, qword ptr [rax + 24]           # source rows
+    mov r14, rdx                            # destination rows
+    lea r15, [rdx + GB_MAX_ENTRIES * GB_NFIELDS * 8]   # destination slot
+1:  test r12, r12
+    jz 2f
+    mov rsi, qword ptr [r13]                # name
+    mov rdi, r15
+    mov qword ptr [r14], rdi
+    mov ecx, GB_NAME_MAX
+    call gb_copy_cstr
+    mov rsi, qword ptr [r13 + 8]            # message
+    lea rdi, [r15 + GB_OFF_MESSAGE]
+    mov qword ptr [r14 + 8], rdi
+    mov ecx, GB_MSG_MAX
+    call gb_copy_cstr
+    mov rsi, qword ptr [r13 + 16]           # number
+    lea rdi, [r15 + GB_OFF_NUMBER]
+    mov qword ptr [r14 + 16], rdi
+    mov ecx, GB_OFF_MESSAGE - GB_OFF_NUMBER - 1
+    call gb_copy_cstr
+    add r13, GB_NFIELDS * 8
+    add r14, GB_NFIELDS * 8
+    add r15, GB_SLOT
+    dec r12
+    jmp 1b
+2:  LA rdi, _gb_mutex
+    call _mutex_unlock
+    mov rax, rbx
+    LEAVE
+
+# gb_copy_cstr(dst, cstr, -, max) — leaf
+gb_copy_cstr:
+    xor edx, edx
+1:  cmp byte ptr [rsi + rdx], 0
+    je 2f
+    inc rdx
+    jmp 1b
+2:  jmp _gb_copy
 
 # void _GuestbookEntry_boot() — seed rows (like a DatabaseSeeder)
 FN _GuestbookEntry_boot
@@ -41,6 +104,8 @@ FN _GuestbookEntry_create
     mov r12, rsi                            # name len
     mov qword ptr [rsp], rdx
     mov qword ptr [rsp + 8], rcx
+    LA rdi, _gb_mutex
+    call _mutex_lock
     # slot = total % MAX
     LDG r13, _gb_total                      # total
     mov rax, r13
@@ -101,4 +166,6 @@ FN _GuestbookEntry_create
     cmp rax, rcx
     cmova rax, rcx
     mov qword ptr [r15 + COLL_COUNT], rax
+    LA rdi, _gb_mutex
+    call _mutex_unlock
     LEAVE

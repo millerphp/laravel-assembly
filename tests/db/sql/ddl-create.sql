@@ -1,0 +1,42 @@
+-- fixture: fresh
+-- check: state
+-- D4b: CREATE TABLE / INDEX / VIEW / TRIGGER, the stored SQL text, autoindexes, errors
+CREATE TABLE t(a);
+CREATE TABLE t(b);
+CREATE TABLE IF NOT EXISTS t(b);
+CREATE INDEX t ON t(a);
+CREATE INDEX i on t(a);
+CREATE INDEX i ON t(a);
+CREATE INDEX IF NOT EXISTS i ON t(a);
+CREATE TABLE i(x);
+CREATE VIEW v AS SELECT 1 ;
+CREATE TABLE v(x);
+CREATE VIEW t AS SELECT 1;
+CREATE VIEW w as select * from nosuch;
+CREATE INDEX j ON nosuch(a);
+CREATE INDEX j ON v(a);
+CREATE INDEX j ON t(zz);
+CREATE TABLE sqlite_x(a);
+CREATE INDEX j ON sqlite_schema(name);
+CREATE TRIGGER tr AFTER INSERT ON nosuch BEGIN SELECT 1; END;
+CREATE TRIGGER tr BEFORE INSERT ON v BEGIN SELECT 1; END;
+CREATE TRIGGER tr INSTEAD OF INSERT ON t BEGIN SELECT 1; END;
+CREATE TRIGGER tr after insert on t begin select 1; end;
+CREATE TRIGGER tr AFTER INSERT ON t BEGIN SELECT 1; END;
+CREATE TABLE x(a integer primary key autoincrement, b);
+CREATE TABLE y(a text primary key autoincrement);
+CREATE TABLE z(a primary key, b primary key);
+CREATE TABLE w2(a) without rowid;
+CREATE TABLE d(a, A);
+CREATE TABLE w(a primary key, b unique, c, unique(c, b)) WITHOUT ROWID;
+CREATE TABLE q(a int primary key desc, b unique);
+CREATE TABLE r(a integer primary key desc);
+CREATE TABLE u(a, b, primary key(a, b), unique(a), unique(a, b));
+CREATE TABLE "a b"(x);
+CREATE TABLE "Big Name Table"  (x int , y text default 'q' ) ;
+CREATE TABLE opts(k text primary key, v) STRICT, WITHOUT ROWID;
+CREATE UNIQUE INDEX uq ON "a b"(x) WHERE x > 0;
+CREATE INDEX ex ON w(lower(b), c DESC);
+CREATE TABLE t2 AS SELECT 1 AS "a", 2 AS "a", x AS y, x+1, count(*) c, cast(1 as text), cast(1 as real) r, cast(1 as numeric) n FROM "a b";
+CREATE TABLE t4 AS SELECT x AS "a very long column name number one", x AS "another very long column name" FROM "a b";
+SELECT type, name, tbl_name, sql FROM sqlite_schema ORDER BY rowid;

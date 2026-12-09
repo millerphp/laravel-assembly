@@ -1,0 +1,31 @@
+-- fixture: sqlmix
+-- Collations: column defaults (NOCASE, RTRIM), explicit COLLATE, precedence, in ORDER BY / GROUP BY / DISTINCT / comparisons / indexes.
+SELECT name FROM people ORDER BY name;
+SELECT name FROM people WHERE name = 'ALICE';
+SELECT name FROM people WHERE name = 'alice' COLLATE BINARY;
+SELECT nick FROM people WHERE nick = 'al  ';
+SELECT nick, length(nick) FROM people WHERE nick IS NOT NULL ORDER BY nick;
+SELECT city FROM people ORDER BY city COLLATE NOCASE, id;
+SELECT DISTINCT name FROM people ORDER BY 1;
+SELECT name COLLATE BINARY AS n, count(*) FROM people GROUP BY 1 ORDER BY 1;
+SELECT name, count(*) FROM people GROUP BY name ORDER BY name;
+SELECT 'a' = 'A', 'a' = 'A' COLLATE NOCASE, 'a' COLLATE NOCASE = 'A', 'a ' = 'a' COLLATE RTRIM;
+SELECT 'abc' < 'ABD' COLLATE NOCASE, 'x' COLLATE BINARY = 'X' COLLATE NOCASE;
+SELECT name FROM people WHERE name > 'b' ORDER BY name;
+SELECT name FROM people WHERE name BETWEEN 'a' AND 'c' ORDER BY id;
+SELECT name FROM people WHERE name IN ('ALICE', 'bob');
+SELECT max(name), min(name) FROM people;
+SELECT name FROM people ORDER BY name COLLATE BINARY DESC;
+SELECT t FROM mixed WHERE t IS NOT NULL ORDER BY t COLLATE NOCASE, t;
+SELECT p1.name, p2.name FROM people p1 JOIN people p2 ON p1.name = p2.city WHERE p1.id < 4;
+SELECT name FROM people UNION SELECT city FROM people ORDER BY 1;
+SELECT city FROM people UNION SELECT name FROM people ORDER BY 1;
+SELECT name FROM people WHERE name LIKE 'A%';
+SELECT name FROM people WHERE name GLOB 'a*';
+SELECT instr(name, 'LI'), replace(name, 'a', 'X') FROM people ORDER BY id LIMIT 3;
+SELECT group_concat(DISTINCT name) FROM people;
+SELECT name FROM people UNION SELECT city FROM people;
+SELECT name FROM people INTERSECT SELECT city FROM people;
+SELECT name FROM people EXCEPT SELECT 'bob' ORDER BY 1;
+SELECT name FROM people EXCEPT SELECT 'bob';
+SELECT name FROM people UNION ALL SELECT city FROM people ORDER BY 1 LIMIT 5;

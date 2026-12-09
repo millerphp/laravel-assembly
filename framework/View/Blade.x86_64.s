@@ -58,38 +58,9 @@
 .equ MAX_FILES, 128
 .equ MAX_ONCE, 128
 
-BSS _view_vars, MAX_VARS*VAR_SIZE, 4
-BSS _ctl_stack, MAX_CTL*CT_SIZE, 4
-BSS _view_files, MAX_FILES*VF_SIZE, 3
-BSS _once_keys, MAX_ONCE*16, 3
-BSS _cap_stack, MAX_CAP*24, 3
 
 SECTION_DATA
 .p2align 3
-.globl _view_var_count, _view_frame_base, _current_loop, _view_shared_count
-.globl _dir_tok, _last_tag_end
-_view_var_count:  .quad 0
-_view_frame_base: .quad 0           # first variable of the current frame
-_current_loop:    .quad 0           # LOOP* of the innermost running @foreach
-_view_depth:      .quad 0
-_sections_arr:    .quad 0           # ARR: section name => content
-_pushes_arr:      .quad 0           # ARR: stack name => ARR(render count => content)
-_prepends_arr:    .quad 0
-_cap_top:         .quad 0           # entries in _cap_stack
-_render_count:    .quad 0           # views being rendered (Factory::$renderCount)
-_pending_ext:     .quad 0, 0        # the running view's @extends(...) arguments
-_last_tag_end:    .quad 0           # end of the last directive/echo rendered
-_view_shared_count: .quad 0         # variables below this are View::share()d
-_view_iso_base:   .quad 0           # first variable of an isolated frame, or 0
-_view_path_buf:   .space 512
-_view_root:       .quad 0           # view directory (VIEW_PATH or resources/views)
-_view_root_len:   .quad 0
-_var_overflow:    .space SLOT_SIZE  # scratch slot once MAX_VARS is exhausted
-_dir_tok:         .space DT_SIZE
-_ctl_top:         .quad 0           # entries in _ctl_stack
-_ctl_base:        .quad 0           # first entry owned by the running _render
-_view_file_count: .quad 0
-_once_count:      .quad 0
 
 # starts-with test at the render cursor (rbx .. r12)
 .macro AT lit, target
@@ -123,26 +94,26 @@ _once_count:      .quad 0
 # ---------------------------------------------------------------------------
 FN _view_reset
     xor eax, eax
-    STG rax, _comp_top
-    STG rax, _comp_cur_top
-    STG rax, _view_var_count
-    STG rax, _view_frame_base
-    STG rax, _current_loop
-    STG rax, _view_depth
-    STG rax, _sections_arr
-    STG rax, _pushes_arr
-    STG rax, _prepends_arr
-    STG rax, _cap_top
-    STG rax, _render_count
-    STG rax, _last_tag_end
-    STG rax, _view_shared_count
-    STG rax, _view_iso_base
-    STG rax, _pending_ext
-    STG rax, _pending_ext+8
-    STG rax, _ctl_top
-    STG rax, _ctl_base
-    STG rax, _view_file_count
-    STG rax, _once_count
+    TSTG rax, T_comp_top
+    TSTG rax, T_comp_cur_top
+    TSTG rax, T_view_var_count
+    TSTG rax, T_view_frame_base
+    TSTG rax, T_current_loop
+    TSTG rax, T_view_depth
+    TSTG rax, T_sections_arr
+    TSTG rax, T_pushes_arr
+    TSTG rax, T_prepends_arr
+    TSTG rax, T_cap_top
+    TSTG rax, T_render_count
+    TSTG rax, T_last_tag_end
+    TSTG rax, T_view_shared_count
+    TSTG rax, T_view_iso_base
+    TSTG rax, T_pending_ext
+    TSTG rax, T_pending_ext+8
+    TSTG rax, T_ctl_top
+    TSTG rax, T_ctl_base
+    TSTG rax, T_view_file_count
+    TSTG rax, T_once_count
     jmp _lang_reset                 # the translator's per-request cache
 
 # slot _var_find(name_ptr, name_len) — newest binding of the name, or 0.
@@ -151,11 +122,11 @@ FN _var_find
     ENTER 16
     mov rbx, rdi
     mov r12, rsi
-    LDG r13, _view_var_count
-    LA r14, _view_vars
-    LDG rax, _view_iso_base
+    TLDG r13, T_view_var_count
+    TLA r14, T_view_vars
+    TLDG rax, T_view_iso_base
     mov [rsp], rax
-    LDG rax, _view_shared_count
+    TLDG rax, T_view_shared_count
     mov [rsp + 8], rax
 1:  test r13, r13
     jz 8f
@@ -194,9 +165,9 @@ FN _var_slot
     ENTER 16
     mov rbx, rdi
     mov r12, rsi
-    LDG r13, _view_var_count
-    LA r14, _view_vars
-1:  LDG rax, _view_frame_base
+    TLDG r13, T_view_var_count
+    TLA r14, T_view_vars
+1:  TLDG rax, T_view_frame_base
     cmp r13, rax
     jbe 5f
     dec r13
@@ -216,7 +187,7 @@ FN _var_slot
     mov rsi, r12
     call _var_find
     mov [rsp], rax
-    LDG r13, _view_var_count
+    TLDG r13, T_view_var_count
     cmp r13, MAX_VARS
     jae 9f
     imul r15, r13, VAR_SIZE
@@ -240,10 +211,10 @@ FN _var_slot
     jne 6f
     mov qword ptr [rdx + ARR_OWNER], 0
 6:  inc r13
-    STG r13, _view_var_count
+    TSTG r13, T_view_var_count
     lea rax, [r15 + VAR_SLOT]
     LEAVE
-9:  LA rax, _var_overflow
+9:  TLA rax, T_var_overflow
     xor ecx, ecx
     mov [rax], rcx
     mov [rax + 8], rcx
@@ -252,41 +223,41 @@ FN _var_slot
 
 # saved _view_frame_push() — open a frame (include, component)
 FN _view_frame_push
-    LDG rax, _view_frame_base
-    LDG rcx, _view_var_count
-    STG rcx, _view_frame_base
+    TLDG rax, T_view_frame_base
+    TLDG rcx, T_view_var_count
+    TSTG rcx, T_view_frame_base
     ret
 
 # void _view_frame_pop(saved) — drop the frame's variables
 FN _view_frame_pop
-    LDG rcx, _view_frame_base
-    STG rcx, _view_var_count
-    STG rdi, _view_frame_base
+    TLDG rcx, T_view_frame_base
+    TSTG rcx, T_view_var_count
+    TSTG rdi, T_view_frame_base
     ret
 
 # (saved, saved_iso) _view_frame_push_isolated() — a frame that sees only
 # the shared variables of the frames below (@each items, components)
 FN _view_frame_push_isolated
-    LDG rax, _view_frame_base
-    LDG rdx, _view_iso_base
-    LDG rcx, _view_var_count
-    STG rcx, _view_frame_base
-    STG rcx, _view_iso_base
+    TLDG rax, T_view_frame_base
+    TLDG rdx, T_view_iso_base
+    TLDG rcx, T_view_var_count
+    TSTG rcx, T_view_frame_base
+    TSTG rcx, T_view_iso_base
     ret
 
 # void _view_frame_pop_isolated(saved, saved_iso)
 FN _view_frame_pop_isolated
-    LDG rcx, _view_frame_base
-    STG rcx, _view_var_count
-    STG rdi, _view_frame_base
-    STG rsi, _view_iso_base
+    TLDG rcx, T_view_frame_base
+    TSTG rcx, T_view_var_count
+    TSTG rdi, T_view_frame_base
+    TSTG rsi, T_view_iso_base
     ret
 
 # void _view_share_mark() — the variables bound so far are View::share()d:
 # isolated frames still see them. Call after binding the shared data.
 FN _view_share_mark
-    LDG rcx, _view_var_count
-    STG rcx, _view_shared_count
+    TLDG rcx, T_view_var_count
+    TSTG rcx, T_view_shared_count
     ret
 
 # void _view_with_value(name_cstr, t, a, b) — bind in the current frame
@@ -368,7 +339,7 @@ FN _view_path
     ENTER
     mov rbx, rdi
     mov r12, rsi
-    LDG rax, _view_root
+    TLDG rax, T_view_root
     test rax, rax
     jnz 1f
     LSTR rdi, "VIEW_PATH"
@@ -377,17 +348,17 @@ FN _view_path
     jnz 0f
     LSTR rax, "resources/views"
     mov edx, 15
-0:  STG rax, _view_root
-    STG rdx, _view_root_len
-1:  LA r13, _view_path_buf
+0:  TSTG rax, T_view_root
+    TSTG rdx, T_view_root_len
+1:  TLA r13, T_view_path_buf
     mov byte ptr [r13], 0
     cmp r12, 200
     ja 9f
-    LDG rdx, _view_root_len
+    TLDG rdx, T_view_root_len
     cmp rdx, 256
     ja 9f
     mov rdi, r13
-    LDG rsi, _view_root
+    TLDG rsi, T_view_root
     call _mem_copy
     cmp rax, r13
     je 2f
@@ -437,8 +408,8 @@ FN _view_load
     xor r14, rcx
     imul r14, r15
     jmp 1b
-2:  LA rbx, _view_files
-    LDG r12, _view_file_count
+2:  TLA rbx, T_view_files
+    TLDG r12, T_view_file_count
     xor ecx, ecx
 3:  cmp rcx, r12
     jae 5f
@@ -460,14 +431,14 @@ FN _view_load
     mov [rbx + VF_PTR], rax
     mov [rbx + VF_LEN], rdx
     inc r12
-    STG r12, _view_file_count
+    TSTG r12, T_view_file_count
 9:  LEAVE
 
 # (hash, start) _view_file_of(ptr) — the loaded view file containing ptr,
 # or (0, 0)
 FN _view_file_of
-    LA rcx, _view_files
-    LDG r8, _view_file_count
+    TLA rcx, T_view_files
+    TLDG r8, T_view_file_count
 1:  test r8, r8
     jz 8f
     mov r9, [rcx + VF_PTR]
@@ -496,15 +467,15 @@ FN _view_file_of
 FN _capture_from
     ENTER
     mov rbx, rdi
-    LDG r12, _res_len
+    TLDG r12, T_res_len
     cmp r12, rbx
     jb 8f
-    LA rdi, _res_body
+    TLDG rdi, T_res_buf
     add rdi, rbx
     mov rsi, r12
     sub rsi, rbx
     call _arena_dup
-    STG rbx, _res_len
+    TSTG rbx, T_res_len
     LEAVE
 8:  xor eax, eax
     xor edx, edx
@@ -512,30 +483,30 @@ FN _capture_from
 
 # void _cap_begin(name_ptr, name_len) — start capturing a block
 FN _cap_begin
-    LDG rax, _cap_top
+    TLDG rax, T_cap_top
     cmp rax, MAX_CAP
     jae 9f
-    LA rcx, _cap_stack
+    TLA rcx, T_cap_stack
     imul rdx, rax, 24
     add rcx, rdx
     mov [rcx], rdi
     mov [rcx + 8], rsi
-    LDG rdx, _res_len
+    TLDG rdx, T_res_len
     mov [rcx + 16], rdx
     inc rax
-    STG rax, _cap_top
+    TSTG rax, T_cap_top
 9:  ret
 
 # (name_ptr, name_len, content_ptr, content_len) _cap_end() — finish the
 # innermost capture; name_ptr = 0 when none is open. Returns rax, rdx, rcx, r8.
 FN _cap_end
     ENTER
-    LDG rax, _cap_top
+    TLDG rax, T_cap_top
     test rax, rax
     jz 8f
     dec rax
-    STG rax, _cap_top
-    LA rcx, _cap_stack
+    TSTG rax, T_cap_top
+    TLA rcx, T_cap_stack
     imul rdx, rax, 24
     add rcx, rdx
     mov rbx, [rcx]
@@ -637,7 +608,7 @@ FN _section_slot
     mov rbx, rdi
     mov r12, rsi
     mov r13, rdx
-    LDG r14, _sections_arr
+    TLDG r14, T_sections_arr
     test r14, r14
     jnz 1f
     test r13, r13
@@ -647,7 +618,7 @@ FN _section_slot
     test rax, rax
     jz 8f
     mov r14, rax
-    STG r14, _sections_arr
+    TSTG r14, T_sections_arr
 1:  mov rdi, r14
     mov esi, V_STR
     mov rdx, rbx
@@ -812,10 +783,10 @@ FN _stack_extend
     mov r13, rdx
     mov r14, rcx
     mov [rsp], r8
-    LA r15, _pushes_arr
+    TLA r15, T_pushes_arr
     test r8, r8
     jz 1f
-    LA r15, _prepends_arr
+    TLA r15, T_prepends_arr
 1:  mov rdi, [r15]
     test rdi, rdi
     jnz 2f
@@ -843,7 +814,7 @@ FN _stack_extend
     mov qword ptr [r15 + 16], 0
 3:  mov rdi, [r15 + 8]
     mov esi, V_INT
-    LDG rdx, _render_count
+    TLDG rdx, T_render_count
     xor ecx, ecx
     call _arr_slot
     test rax, rax
@@ -881,7 +852,7 @@ FN _stack_yield
     mov rbx, rdi
     mov r12, rsi
     xor r13d, r13d
-    LDG rdi, _prepends_arr
+    TLDG rdi, T_prepends_arr
     test rdi, rdi
     jz 3f
     mov esi, V_STR
@@ -904,7 +875,7 @@ FN _stack_yield
     mov rsi, [rax + ENT_VAL + SLOT_B]
     call _echo
     jmp 1b
-3:  LDG rdi, _pushes_arr
+3:  TLDG rdi, T_pushes_arr
     test rdi, rdi
     jz 6f
     mov esi, V_STR
@@ -936,8 +907,8 @@ FN _stack_yield
 # ---------------------------------------------------------------------------
 # bool _once_mark(k1, k2) — true the first time the key is seen
 FN _once_mark
-    LA r8, _once_keys
-    LDG r9, _once_count
+    TLA r8, T_once_keys
+    TLDG r9, T_once_count
     xor r10d, r10d
 1:  cmp r10, r9
     jae 4f
@@ -953,7 +924,7 @@ FN _once_mark
     mov [r8], rdi
     mov [r8 + 8], rsi
     inc r9
-    STG r9, _once_count
+    TSTG r9, T_once_count
 41: mov eax, 1
     ret
 5:  xor eax, eax
@@ -1001,16 +972,16 @@ FN _view
     ENTER
     mov rbx, rdi
     xor eax, eax
-    STG rax, _sections_arr              # Factory::flushState()
-    STG rax, _pushes_arr
-    STG rax, _prepends_arr
-    STG rax, _cap_top
-    STG rax, _once_count
-    STG rax, _render_count
-    STG rax, _comp_top
-    STG rax, _comp_cur_top
-    STG rax, _pending_ext
-    STG rax, _pending_ext+8
+    TSTG rax, T_sections_arr              # Factory::flushState()
+    TSTG rax, T_pushes_arr
+    TSTG rax, T_prepends_arr
+    TSTG rax, T_cap_top
+    TSTG rax, T_once_count
+    TSTG rax, T_render_count
+    TSTG rax, T_comp_top
+    TSTG rax, T_comp_cur_top
+    TSTG rax, T_pending_ext
+    TSTG rax, T_pending_ext+8
     call _str_len
     mov r12, rax
     mov rdi, rbx
@@ -1050,31 +1021,31 @@ FN _render_file
     ENTER 64
     mov rbx, rdi
     mov r12, rsi
-    LDG r13, _res_len
-    LDG rax, _pending_ext
+    TLDG r13, T_res_len
+    TLDG rax, T_pending_ext
     mov [rsp], rax
-    LDG rax, _pending_ext+8
+    TLDG rax, T_pending_ext+8
     mov [rsp + 8], rax
     xor eax, eax
-    STG rax, _pending_ext
-    STG rax, _pending_ext+8
-    LDG rax, _render_count
+    TSTG rax, T_pending_ext
+    TSTG rax, T_pending_ext+8
+    TLDG rax, T_render_count
     cmp rax, 64                         # runaway @extends / @include recursion
     jae 9f
     inc rax
-    STG rax, _render_count
+    TSTG rax, T_render_count
     mov rdi, rbx
     mov rsi, r12
     call _render
-    LDG r14, _pending_ext
-    LDG r15, _pending_ext+8
+    TLDG r14, T_pending_ext
+    TLDG r15, T_pending_ext+8
     mov rax, [rsp]
-    STG rax, _pending_ext
+    TSTG rax, T_pending_ext
     mov rax, [rsp + 8]
-    STG rax, _pending_ext+8
+    TSTG rax, T_pending_ext+8
     test r14, r14
     jz 5f
-    LDG rax, _last_tag_end              # the footer is "\n<?php ... ?>"; the
+    TLDG rax, T_last_tag_end              # the footer is "\n<?php ... ?>"; the
     lea rcx, [rbx + r12]                # "\n" vanishes when the view ends in "?>"
     cmp rax, rcx
     je 1f
@@ -1107,16 +1078,16 @@ FN _render_file
 4:  mov rdi, [rsp + 32]
     mov rsi, [rsp + 40]
     call _view_not_found
-5:  LDG rax, _render_count
+5:  TLDG rax, T_render_count
     dec rax
-    STG rax, _render_count
+    TSTG rax, T_render_count
     mov rdi, r13
     call _response_ltrim_from
     LEAVE
 9:  mov rax, [rsp]
-    STG rax, _pending_ext
+    TSTG rax, T_pending_ext
     mov rax, [rsp + 8]
-    STG rax, _pending_ext+8
+    TSTG rax, T_pending_ext+8
     LEAVE
 
 # ---------------------------------------------------------------------------
@@ -1128,9 +1099,9 @@ FN _blade_eval
     mov rbx, rdi
     mov r12, rsi
     xor eax, eax
-    STG rax, _val_error
+    TSTG rax, T_val_error
     call _expr_eval
-    LDG r8, _val_error
+    TLDG r8, T_val_error
     test r8, r8
     jz 9f
     mov rdi, rbx
@@ -1147,9 +1118,9 @@ FN _blade_exec
     mov rbx, rdi
     mov r12, rsi
     xor eax, eax
-    STG rax, _val_error
+    TSTG rax, T_val_error
     call _expr_exec
-    LDG rax, _val_error
+    TLDG rax, T_val_error
     test rax, rax
     jz 9f
     mov rdi, rbx
@@ -1163,9 +1134,9 @@ FN _blade_assign
     mov rbx, rdi
     mov r12, rsi
     xor eax, eax
-    STG rax, _val_error
+    TSTG rax, T_val_error
     call _expr_assign
-    LDG rax, _val_error
+    TLDG rax, T_val_error
     test rax, rax
     jz 9f
     mov rdi, rbx
@@ -1182,7 +1153,7 @@ FN _blade_report
     LSTR rsi, "Blade: "
     mov edx, 7
     call _write_all
-    LDG r13, _val_error
+    TLDG r13, T_val_error
     mov rdi, r13
     call _str_len
     mov rdx, rax
@@ -1452,7 +1423,7 @@ FN _dir_parse
     test rax, rax
     js 73f
     mov rcx, [rsp + 40]
-73: LA rax, _dir_tok
+73: TLA rax, T_dir_tok
     mov [rax + DT_ENTRY], r15
     mov [rax + DT_NAME], r13
     mov [rax + DT_NLEN], r14
@@ -1513,7 +1484,7 @@ FN _dir_find_end
     call _dir_parse
     test rax, rax
     jz 21b
-    LA rax, _dir_tok
+    TLA rax, T_dir_tok
     mov rcx, [rax + DT_KIND]
     mov r14, [rax + DT_AFTER]
     cmp rcx, DK_OPEN
@@ -1564,7 +1535,7 @@ FN _dir_skip_block
     call _dir_find_end
     test rax, rax
     jz 9f
-    LA rcx, _dir_tok
+    TLA rcx, T_dir_tok
     cmp qword ptr [rcx + DT_KIND], DK_CLOSE
     je 9f
     mov rbx, [rcx + DT_AFTER]
@@ -1575,7 +1546,7 @@ FN _dir_skip_block
 # PHP's "?>" swallows
 FN _tok_next
     mov rsi, rdi
-    LA rax, _dir_tok
+    TLA rax, T_dir_tok
     mov rdi, [rax + DT_AFTER]
     jmp _skip_nl
 
@@ -1585,14 +1556,14 @@ FN _tok_next
 # ---------------------------------------------------------------------------
 # entry _ctl_push() — a zeroed entry, or 0 when full
 FN _ctl_push
-    LDG rcx, _ctl_top
+    TLDG rcx, T_ctl_top
     cmp rcx, MAX_CTL
     jae 8f
-    LA rax, _ctl_stack
+    TLA rax, T_ctl_stack
     imul rdx, rcx, CT_SIZE
     add rax, rdx
     inc rcx
-    STG rcx, _ctl_top
+    TSTG rcx, T_ctl_top
     xor ecx, ecx
 1:  mov qword ptr [rax + rcx], 0
     add rcx, 8
@@ -1604,12 +1575,12 @@ FN _ctl_push
 
 # entry _ctl_peek() — the innermost entry of this render, or 0
 FN _ctl_peek
-    LDG rcx, _ctl_top
-    LDG rdx, _ctl_base
+    TLDG rcx, T_ctl_top
+    TLDG rdx, T_ctl_base
     cmp rcx, rdx
     jbe 8f
     dec rcx
-    LA rax, _ctl_stack
+    TLA rax, T_ctl_stack
     imul rcx, rcx, CT_SIZE
     add rax, rcx
     ret
@@ -1624,16 +1595,16 @@ FN _ctl_pop_exit
     test rax, rax
     jz 8f
     mov rbx, rax
-    LDG rcx, _ctl_top
+    TLDG rcx, T_ctl_top
     dec rcx
-    STG rcx, _ctl_top
+    TSTG rcx, T_ctl_top
     cmp qword ptr [rbx + CT_KIND], CT_FOREACH
     jne 5f
     mov r12, [rbx + CT_LOOP]            # popLoop(); $loop = parent or null
     test r12, r12
     jz 5f
     mov rcx, [r12 + LOOP_PARENT]
-    STG rcx, _current_loop
+    TSTG rcx, T_current_loop
     LSTR rdi, "loop"
     mov esi, 4
     call _var_slot
@@ -1798,10 +1769,10 @@ FN _eval_list
 # void _render(ptr, len)   rbx cursor, r12 end, r15 the caller's _ctl_base
 FN _render
     ENTER
-    LDG r15, _ctl_base                  # this render's control-stack frame
-    LDG rax, _ctl_top
-    STG rax, _ctl_base
-    LA rax, _view_depth
+    TLDG r15, T_ctl_base                  # this render's control-stack frame
+    TLDG rax, T_ctl_top
+    TSTG rax, T_ctl_base
+    TLA rax, T_view_depth
     mov rcx, [rax]
     inc rcx
     mov [rax], rcx
@@ -1872,7 +1843,7 @@ Lr_echo:
     mov rdx, rcx
     call _echo_value_e                  # e(): Htmlable values are not escaped
 4:  lea rbx, [r13 + r14 + 2]
-    STG rbx, _last_tag_end
+    TSTG rbx, T_last_tag_end
     jmp Lr_loop
 
 Lr_raw:
@@ -1895,7 +1866,7 @@ Lr_raw:
     mov rsi, rdx
     call _echo
 4:  lea rbx, [r13 + r14 + 3]
-    STG rbx, _last_tag_end
+    TSTG rbx, T_last_tag_end
     jmp Lr_loop
 
 Lr_tag:                                 # <x-component> / <x-slot> (Components.x86_64.s)
@@ -1923,13 +1894,13 @@ Lr_at:
     test rax, rax
     jz Lr_literal1
     mov r13, [rax + DIR_HANDLER]        # cursor handler(at, end)
-    LA rax, _dir_tok
+    TLA rax, T_dir_tok
     mov r14, [rax + DT_AFTER]
     mov rdi, rbx
     mov rsi, r12
     call r13
     mov rbx, rax
-    LA rax, _dir_tok                    # the last tag handled: a closing
+    TLA rax, T_dir_tok                    # the last tag handled: a closing
     mov rcx, [rax + DT_AFTER]           # directive the handler jumped to, or ours
     cmp rcx, r14
     jbe 1f
@@ -1939,7 +1910,7 @@ Lr_at:
 1:  LA rax, _bd_extends                 # (@extends compiles to nothing)
     cmp r13, rax
     je Lr_loop
-    STG r14, _last_tag_end
+    TSTG r14, T_last_tag_end
     jmp Lr_loop
 
 Lr_atat:
@@ -1962,8 +1933,8 @@ Lr_done:
     jz 2f
     call _ctl_pop_exit
     jmp 1b
-2:  STG r15, _ctl_base
-    LA rax, _view_depth
+2:  TSTG r15, T_ctl_base
+    TLA rax, T_view_depth
     dec qword ptr [rax]
     LEAVE
 
@@ -1982,7 +1953,7 @@ FN _bd_end
 FN _if_tail
     ENTER
     mov r12, rsi
-    LA rax, _dir_tok
+    TLA rax, T_dir_tok
     mov rbx, [rax + DT_AFTER]
     test rdi, rdi
     jz 1f
@@ -1995,7 +1966,7 @@ FN _if_tail
     call _dir_find_end
     test rax, rax
     jz 8f
-    LA rax, _dir_tok
+    TLA rax, T_dir_tok
     mov rbx, [rax + DT_AFTER]
     cmp qword ptr [rax + DT_KIND], DK_CLOSE
     je 7f
@@ -2032,7 +2003,7 @@ FN _if_tail
 FN _bd_if
     ENTER
     mov r12, rsi
-    LA rax, _dir_tok
+    TLA rax, T_dir_tok
     mov rdi, [rax + DT_ARGS]
     mov rsi, [rax + DT_ALEN]
     call _blade_eval
@@ -2046,7 +2017,7 @@ FN _bd_if
 FN _bd_unless
     ENTER
     mov r12, rsi
-    LA rax, _dir_tok
+    TLA rax, T_dir_tok
     mov rdi, [rax + DT_ARGS]
     mov rsi, [rax + DT_ALEN]
     call _blade_eval
@@ -2062,7 +2033,7 @@ FN _bd_unless
 FN _bd_isset
     ENTER
     mov r12, rsi
-    LA rax, _dir_tok
+    TLA rax, T_dir_tok
     mov rdi, [rax + DT_NAME]
     mov rcx, [rax + DT_ARGS]
     mov rdx, [rax + DT_ALEN]
@@ -2081,7 +2052,7 @@ FN _bd_isset
 
 # @empty(x) is a conditional; a bare @empty ends a @forelse body
 FN _bd_empty
-    LA rax, _dir_tok
+    TLA rax, T_dir_tok
     cmp qword ptr [rax + DT_ARGS], 0
     jne _bd_isset
     jmp _bd_loop_end
@@ -2096,7 +2067,7 @@ FN _bd_env
     call _app_env
     mov rbx, rax
     mov [rsp], rdx
-    LA rax, _dir_tok
+    TLA rax, T_dir_tok
     mov r13, [rax + DT_ARGS]
     mov r14, [rax + DT_ALEN]
     xor r15d, r15d                      # result
@@ -2196,7 +2167,7 @@ FN _slice_eq
 FN _bd_else
     ENTER
     mov r12, rsi
-    LA rax, _dir_tok
+    TLA rax, T_dir_tok
     mov rdi, [rax + DT_AFTER]
     mov rsi, r12
     call _dir_skip_block
@@ -2216,7 +2187,7 @@ FN _bd_else
 FN _bd_switch
     ENTER 32
     mov r12, rsi
-    LA rax, _dir_tok
+    TLA rax, T_dir_tok
     mov rdi, [rax + DT_ARGS]
     mov rsi, [rax + DT_ALEN]
     mov rbx, [rax + DT_AFTER]
@@ -2232,7 +2203,7 @@ FN _bd_switch
     test rax, rax
     jz 8f
     mov r15, rax
-    LA rax, _dir_tok
+    TLA rax, T_dir_tok
     mov rbx, [rax + DT_AFTER]
     cmp qword ptr [rax + DT_KIND], DK_CLOSE
     je 5f
@@ -2319,7 +2290,7 @@ FN _bd_endswitch
 FN _bd_break
     ENTER
     mov r12, rsi
-    LA rax, _dir_tok
+    TLA rax, T_dir_tok
     mov rdi, [rax + DT_ARGS]
     mov rsi, [rax + DT_ALEN]
     test rdi, rdi
@@ -2342,7 +2313,7 @@ FN _bd_break
 FN _bd_continue
     ENTER
     mov r12, rsi
-    LA rax, _dir_tok
+    TLA rax, T_dir_tok
     mov rdi, [rax + DT_ARGS]
     mov rsi, [rax + DT_ALEN]
     test rdi, rdi
@@ -2402,7 +2373,7 @@ FN _foreach_begin
     ENTER 48
     mov r12, rsi
     mov [rsp + 16], rdx
-    LA rax, _dir_tok
+    TLA rax, T_dir_tok
     mov r13, [rax + DT_ARGS]
     mov r14, [rax + DT_ALEN]
     mov rdi, [rax + DT_AFTER]
@@ -2417,7 +2388,7 @@ FN _foreach_begin
     test rax, rax
     jz 8f
     mov [rsp], rax
-    LA rcx, _dir_tok
+    TLA rcx, T_dir_tok
     cmp qword ptr [rcx + DT_KIND], DK_CLOSE
     je 3f
     cmp qword ptr [rsp + 16], 0         # a depth-0 MID: @forelse's @empty?
@@ -2435,7 +2406,7 @@ FN _foreach_begin
     mov [rsp + 8], rax
     mov rdi, rax
     jmp 1b
-2:  LA rcx, _dir_tok
+2:  TLA rcx, T_dir_tok
     mov rdi, [rcx + DT_AFTER]
     jmp 1b
 3:  cmp qword ptr [rsp + 24], 0         # CT_CLOSE: @empty if present, else the end
@@ -2517,7 +2488,7 @@ FN _foreach_begin
     call _arena_alloc
     test rax, rax
     jz 6f
-    LDG rcx, _current_loop
+    TLDG rcx, T_current_loop
     mov qword ptr [rax + LOOP_INDEX], 0
     mov rdx, [rsp + 16]
     mov [rax + LOOP_COUNT], rdx
@@ -2528,7 +2499,7 @@ FN _foreach_begin
 53: inc rdx
     mov [rax + LOOP_DEPTH], rdx
     mov [rax + LOOP_PARENT], rcx
-    STG rax, _current_loop
+    TSTG rax, T_current_loop
     mov [rbx + CT_LOOP], rax
     cmp qword ptr [rbx + CT_COLL], V_ARRAY  # iterate a snapshot: writes to the
     jne 54f                                 # variable must copy, not mutate it
@@ -2556,7 +2527,7 @@ FN _foreach_begin
 FN _bd_for
     ENTER 48
     mov r12, rsi
-    LA rax, _dir_tok
+    TLA rax, T_dir_tok
     mov r13, [rax + DT_ARGS]
     mov r14, [rax + DT_ALEN]
     mov rdi, [rax + DT_AFTER]
@@ -2633,7 +2604,7 @@ FN _bd_for
 FN _bd_while
     ENTER 16
     mov r12, rsi
-    LA rax, _dir_tok
+    TLA rax, T_dir_tok
     mov r13, [rax + DT_ARGS]
     mov r14, [rax + DT_ALEN]
     mov rdi, [rax + DT_AFTER]
@@ -2682,7 +2653,7 @@ FN _bd_once
     ENTER
     mov rbx, rdi
     mov r12, rsi
-    LA rax, _dir_tok
+    TLA rax, T_dir_tok
     mov rdi, [rax + DT_ARGS]
     mov rsi, [rax + DT_ALEN]
     test rdi, rdi
@@ -2700,7 +2671,7 @@ FN _bd_once
     mov rdi, r12
     call _tok_next
     LEAVE
-5:  LA rax, _dir_tok                    # rendered before: skip the block
+5:  TLA rax, T_dir_tok                    # rendered before: skip the block
     mov rdi, [rax + DT_AFTER]
     mov rsi, r12
     call _skip_past_block
@@ -2710,7 +2681,7 @@ FN _bd_once
 FN _bd_attr
     ENTER
     mov r12, rsi
-    LA rax, _dir_tok
+    TLA rax, T_dir_tok
     mov r13, [rax + DT_ENTRY]
     mov rdi, [rax + DT_ARGS]
     mov rsi, [rax + DT_ALEN]
@@ -2744,7 +2715,7 @@ FN _bd_style
 FN _css_list
     ENTER 32
     mov r12, rdx
-    LA rax, _dir_tok
+    TLA rax, T_dir_tok
     mov rbx, [rax + DT_AFTER]
     mov rdi, [rax + DT_ARGS]
     mov rsi, [rax + DT_ALEN]
@@ -2844,7 +2815,7 @@ FN _css_item
 FN _bd_json
     ENTER 16
     mov r12, rsi
-    LA rax, _dir_tok
+    TLA rax, T_dir_tok
     mov r13, [rax + DT_ARGS]
     mov r14, [rax + DT_ALEN]
     test r13, r13
@@ -3001,7 +2972,7 @@ FN _bd_php
     ENTER
     mov rbx, rdi
     mov r12, rsi
-    LA rax, _dir_tok
+    TLA rax, T_dir_tok
     mov r13, [rax + DT_AFTER]
     mov rdi, [rax + DT_ARGS]
     mov rsi, [rax + DT_ALEN]
@@ -3066,7 +3037,7 @@ FN _bd_verbatim
 # (the array literal "[args]"); 0 without arguments or on error
 FN _dir_args
     ENTER
-    LA rax, _dir_tok
+    TLA rax, T_dir_tok
     mov rbx, [rax + DT_ARGS]
     mov r12, [rax + DT_ALEN]
     test rbx, rbx
@@ -3174,7 +3145,7 @@ FN _skip_past_block
 .macro DIR_BEGIN locals=0
     ENTER \locals
     mov r12, rsi
-    LA rax, _dir_tok
+    TLA rax, T_dir_tok
     mov rbx, [rax + DT_AFTER]
 .endm
 .macro DIR_END_NL
@@ -3188,14 +3159,14 @@ FN _skip_past_block
 # @extends('layout') — compiles to nothing here (so the newline stays) and
 # to a footer that renders the layout once this view is done
 FN _bd_extends
-    LA rcx, _dir_tok
+    TLA rcx, T_dir_tok
     mov r8, [rcx + DT_ARGS]
     mov r9, [rcx + DT_ALEN]
     mov rax, [rcx + DT_AFTER]
     test r8, r8
     jz 1f
-    STG r8, _pending_ext
-    STG r9, _pending_ext+8
+    TSTG r8, T_pending_ext
+    TSTG r9, T_pending_ext+8
 1:  ret
 
 # @section('name') ... / @section('name', 'content')
@@ -3216,7 +3187,7 @@ FN _bd_section
     mov rsi, r15
     call _cap_begin
     jmp 9f
-2:  LDG rax, _res_len                   # extendSection(name, e(content))
+2:  TLDG rax, T_res_len                   # extendSection(name, e(content))
     mov [rsp], rax
     mov rdi, r13
     mov esi, 1
@@ -3301,12 +3272,12 @@ FN _bd_overwrite
 # @parent — the placeholder of the section being captured
 FN _bd_parent
     DIR_BEGIN
-    LDG rax, _cap_top
+    TLDG rax, T_cap_top
     test rax, rax
     jz 9f
     dec rax
     imul rax, rax, 24
-    LA rcx, _cap_stack
+    TLA rcx, T_cap_stack
     add rcx, rax
     mov rdi, [rcx]
     mov rsi, [rcx + 8]
@@ -3873,8 +3844,8 @@ FN _skip_nl
 # void _response_ltrim_from(start) — ltrim() the body written since offset
 # `start` (" \t\n\r\0\x0B", PHP's default), as PhpEngine does to every view.
 FN _response_ltrim_from
-    mov r8, qword ptr [rip + _res_len]
-    LA r9, _res_body
+    mov r8, qword ptr fs:[T_res_len]
+    TLDG r9, T_res_buf
     lea rsi, [r9 + rdi]                     # region start (write cursor)
     lea r10, [r9 + r8]                      # body end
     mov rdx, rsi                            # scan cursor
@@ -3897,7 +3868,7 @@ FN _response_ltrim_from
     sub rcx, rsi                            # bytes to drop
     jz 9f
     sub r8, rcx
-    mov qword ptr [rip + _res_len], r8
+    mov qword ptr fs:[T_res_len], r8
 4:  cmp rdx, r10
     jae 9f
     movzx eax, byte ptr [rdx]

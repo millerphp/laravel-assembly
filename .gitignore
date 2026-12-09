@@ -3,6 +3,8 @@
 /storage/framework/down
 .env
 /tests/blade/oracle/vendor
+/tests/db/oracle/vendor
+/tests/db/fixtures/build/
 /.wip/
 
 # crash dumps (qemu writes qemu_<prog>_<time>_<pid>.core into the cwd)

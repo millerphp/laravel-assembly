@@ -21,16 +21,16 @@ FN _PreventRequestsDuringMaintenance
 // "/posts/" -> 301 "/posts"
 FN _RedirectTrailingSlash
     ENTER
-    LDG x19, _req_path
-    LDG x20, _req_path_len
+    TLDG x19, T_req_path
+    TLDG x20, T_req_path_len
     cmp x20, #2
     b.lo 8f
     sub x21, x20, #1
     ldrb w9, [x19, x21]
     cmp w9, #47
     b.ne 8f
-    LDG x22, _req_query
-    LDG x23, _req_query_len
+    TLDG x22, T_req_query
+    TLDG x23, T_req_query_len
     add x0, x20, x23
     add x0, x0, #2
     bl _arena_alloc

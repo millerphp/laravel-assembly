@@ -17,6 +17,8 @@ a live Blade showcase at `/blade`. It uses no PHP, no C and no `malloc`.
 ./artisan about
 ./artisan test             # build, then run tests/smoke.sh against the binary
 bin/laravel-<os>-<arch> view:render welcome   # render one view to stdout (no server)
+./artisan tinker --execute="array_sum([1, 2, 3])"   # evaluate one expression, print its JSON
+./artisan db:sql file.sql | migrate[:fresh|:rollback|:status] | db:seed   # stubs (database work in progress)
 ```
 
 ## Building
@@ -35,6 +37,30 @@ OS=linux ARCH=arm64 RUNNER=qemu-aarch64 ./artisan test   # run arm64 on an x86 b
 Override tools with `CROSS=`, `AS=` or `LD=`. Requirements: on macOS, the Xcode
 Command Line Tools; on Linux, GNU binutils and `make` (no C compiler, no libc).
 On Linux the request log shows UTC, since there is no tz database without libc.
+
+## Configuration
+
+`.env` (see `.env.example`) is read once at boot:
+
+| Key | Default | |
+|---|---|---|
+| `APP_NAME`, `APP_ENV`, `APP_HOST`, `APP_PORT` | | as in Laravel; `serve` flags override host/port |
+| `MEMORY_LIMIT` | `512M` | total memory for the process, like PHP's `memory_limit` (`-1` = unlimited); over it a request fails with PHP's "Allowed memory size of N bytes exhausted (tried to allocate M bytes)" (500 page), SQL with "out of memory" |
+| `MEMORY_REQUEST_LIMIT` | `128M` | one request's memory, exactly PHP's `memory_limit` (`-1` = unlimited): over it that request fails with "Allowed memory size of N bytes exhausted …" while other threads carry on; SQLite's own memory isn't counted, as in PHP |
+| `MEMORY_ITEM_MAX` | `16M` | the largest single allocation (one string, blob or buffer); SQL reports "string or blob too big" |
+| `DB_CACHE_SIZE` | `-2000` | SQLite page cache per connection, as `PRAGMA cache_size` (negative = KiB, positive = pages); bigger transactions spill to the file as SQLite does |
+| `MEMORY_DEBUG` | off | `1` prints memory statistics to stderr after each request / command |
+| `MIN_THREADS` | `1` | `serve` runs a pool of real threads (arm64 so far); it never shrinks below this |
+| `TARGET_THREADS` | online CPUs | threads started at boot |
+| `MAX_THREADS` | 4 × `TARGET_THREADS` | when every thread is busy and connections wait, the pool grows up to this |
+| `THREADS` | | shorthand: `MIN = TARGET = MAX`; `THREADS=1` serves on one thread |
+| `THREAD_IDLE_TIMEOUT` | `30` | seconds (or `500ms`) a burst thread may idle before it exits; after 10× it the pool shrinks to `MIN_THREADS` |
+| `THREAD_DEBUG` | off | `1` logs thread start/exit to stderr |
+
+Sizes take K, M or G suffixes. Memory is reserved once and committed on use;
+what a large request used is given back to the OS afterwards. `MEMORY_LIMIT`
+is shared by every server thread. SIGINT/SIGTERM stop the server gracefully
+(in-flight requests finish).
 
 ## Layout (mirrors a Laravel app)
 
@@ -70,7 +96,8 @@ framework/                     "Illuminate", in assembly
   include/view.inc             value types and memory layouts (shared)
   Support/Value.*.s            PHP values: arrays (ordered maps), ==/===/<=>, casts, json_encode
   Support/Json.*.s             json_decode (the translator's file reader)
-  Support/{Str,Memory,Env}.*.s strings, per-request bump arena, file I/O, .env loader
+  Support/{Str,Memory,Env}.*.s strings, per-request arena + memory-limit fatals, file I/O, .env loader
+  Support/{Chunks,Heap}.*.s    the memory manager: budgets, 64 KiB chunk pool, persistent heap
 app/
   Http/Kernel.s                global middleware stack (shared)
   Http/Controllers/*.*.s       Home, Page, Post, Guestbook, Auth, Api, Docs
@@ -166,9 +193,12 @@ rendered by both, and `tests/blade/run.sh` diffs the results.
 - **Expressions:** a PHP subset: variables, `->` / `?->` / `[]`, string (with
   interpolation), int, bool, null and array literals, `(object)` and other casts,
   every operator with PHP 8 precedence (`??`, `?:`, `<=>`, `**`, `++`/`--`, …),
-  assignment, `isset`/`empty`, and about 65 whitelisted functions (`count`,
-  `implode`, `json_encode`, `number_format`, `sprintf`, `Str::limit`, `Str::slug`, …).
-  Integers only: there are no floats.
+  assignment, `isset`/`empty`, and about 90 whitelisted functions (`count`,
+  `implode`, `json_encode`, `number_format`, `sprintf`, `round`, `Str::limit`, `Str::slug`, …).
+  Floats are PHP's: `1.5`/`1e3` literals and `(float)`, int overflow and inexact `/`
+  give floats, echo uses precision 14 and `json_encode` the shortest round trip,
+  comparisons, `round`/`floor`/`ceil`/`fmod`/`intdiv`, `number_format`,
+  `sprintf('%.2f')`/`%e`/`%g`, `min`/`max` and `range` behave exactly as in PHP 8.5.
 - **Control flow:** `@if/@elseif/@else`, `@unless`, `@isset`, `@empty`, `@switch/@case`,
   `@for`, `@foreach` (with keys and `$loop`, including `parent`), `@forelse`,
   `@while`, `@break`/`@continue` (with conditions), `@php`/`@endphp`, `@php(...)`,
@@ -205,7 +235,7 @@ Dotted view names map to directories (`posts.show` →
 `resources/views/errors/<code>.blade.html`. `/blade` shows most of the above
 running, source next to output. Known differences from Blade:
 `$attributes->filter()` (it needs closures); a missing view or component
-renders nothing and logs to stderr instead of throwing; there are no floats;
+renders nothing and logs to stderr instead of throwing;
 translations are JSON-only (no `lang/<locale>/*.php` group files), plural rules
 exist for Laravel's one- and two-form locales only (`en`, `de`, `fr`, `ja`, …), and
 `:NAME`/`:Name` upper-case ASCII only. The full list is in `BLADE-PROGRESS.md`.
@@ -213,9 +243,10 @@ exist for Laravel's one- and two-form locales only (`en`, `de`, `fr`, `ja`, …)
 ## Testing
 
 ```sh
-make test                          # tests/smoke.sh + tests/blade/run.sh for this target
+make test                          # tests/smoke.sh + tests/blade/run.sh + tests/db/run.sh for this target
 tests/diff.sh                      # arm64 and x86_64 must answer identically
-make golden                        # re-render tests/blade/expected with real Blade (needs PHP)
+make golden                        # re-render tests/blade/expected with real Blade and
+                                   # tests/db/expected with PDO sqlite + illuminate/database (needs PHP, sqlite3)
 ```
 
 On an x86 machine, run arm64 builds with qemu: `RUNNER=qemu-aarch64-static` for

@@ -1,0 +1,65 @@
+{"changes":0,"last_insert_id":"0"}
+{"changes":4,"last_insert_id":"4"}
+{"changes":2,"last_insert_id":"4"}
+[{"id":1,"a":2,"c":2.5,"typeof(c)":"real"}]
+{"changes":1,"last_insert_id":"4"}
+{"error":"SQLSTATE[HY000]: General error: 1 2 columns assigned 3 values"}
+{"error":"SQLSTATE[HY000]: General error: 1 2 columns assigned 1 values"}
+{"error":"SQLSTATE[HY000]: General error: 1 no such column: nosuch"}
+{"error":"SQLSTATE[23000]: Integrity constraint violation: 19 UNIQUE constraint failed: t.b"}
+{"changes":1,"last_insert_id":"4"}
+{"changes":1,"last_insert_id":"4"}
+{"error":"SQLSTATE[23000]: Integrity constraint violation: 19 CHECK constraint failed: c >= 0"}
+{"changes":3,"last_insert_id":"4"}
+[{"changes()":3}]
+{"error":"SQLSTATE[23000]: Integrity constraint violation: 19 UNIQUE constraint failed: t.id"}
+{"changes":1,"last_insert_id":"4"}
+{"error":"SQLSTATE[HY000]: General error: 20 datatype mismatch"}
+{"changes":1,"last_insert_id":"4"}
+[{"id":3,"a":30,"b":"four","c":1},{"id":50,"a":7,"b":"two","c":6},{"id":101,"a":2,"b":"one","c":0.5}]
+{"changes":1,"last_insert_id":"4"}
+{"changes":3,"last_insert_id":"3"}
+[{"id":50,"b":"dup"},{"id":101,"b":"other"}]
+{"changes":3,"last_insert_id":"3"}
+[{"id":3,"a":1,"b":"four","c":1},{"id":50,"a":2,"b":"dup","c":6},{"id":101,"a":3,"b":"other","c":0.5}]
+{"error":"SQLSTATE[HY000]: General error: 1 near \"ORDER\": syntax error"}
+[{"id":101,"a":3,"b":"other","c":0.5,"state":"gone"}]
+{"changes":0,"last_insert_id":"3"}
+[{"changes()":0,"total_changes()":24}]
+{"changes":3,"last_insert_id":"3"}
+[{"changes()":3}]
+{"changes":3,"last_insert_id":"3"}
+{"changes":3,"last_insert_id":"3"}
+[{"k":"a","v":11,"g":22},{"k":"c","v":13,"g":26}]
+{"error":"SQLSTATE[23000]: Integrity constraint violation: 19 UNIQUE constraint failed: w.k"}
+{"changes":1,"last_insert_id":"3"}
+{"error":"SQLSTATE[HY000]: General error: 1 cannot UPDATE generated column \"g\""}
+{"changes":1,"last_insert_id":"3"}
+[{"k":"a","v":99,"g":198}]
+{"changes":1,"last_insert_id":"3"}
+{"changes":1,"last_insert_id":"3"}
+{"changes":1,"last_insert_id":"3"}
+{"changes":3,"last_insert_id":"3"}
+{"changes":1,"last_insert_id":"3"}
+{"changes":1,"last_insert_id":"3"}
+{"changes":1,"last_insert_id":"3"}
+[{"a":1,"b":1},{"a":3,"b":null}]
+{"error":"SQLSTATE[HY000]: General error: 1 no such table: nosuch"}
+{"error":"SQLSTATE[HY000]: General error: 1 table sqlite_master may not be modified"}
+--- state
+PRAGMA foreign_keys=OFF;
+BEGIN TRANSACTION;
+CREATE TABLE t(id INTEGER PRIMARY KEY, a INT, b TEXT UNIQUE, c REAL CHECK (c >= 0));
+INSERT INTO t VALUES(3,1,'four',1.0);
+INSERT INTO t VALUES(50,2,'dup',6.0);
+CREATE TABLE src(k, v);
+CREATE TABLE w(k TEXT PRIMARY KEY, v INT UNIQUE, g AS (v * 2)) WITHOUT ROWID;
+INSERT INTO w VALUES('a',99);
+CREATE TABLE p(a, b);
+INSERT INTO p VALUES(1,1);
+INSERT INTO p VALUES(3,NULL);
+CREATE INDEX p_a ON p(a) WHERE b IS NOT NULL;
+CREATE INDEX p_e ON p(a + b);
+COMMIT;
+0
+ok

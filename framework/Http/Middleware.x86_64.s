@@ -22,15 +22,15 @@ FN _PreventRequestsDuringMaintenance
 #   [rsp] redirect buffer
 FN _RedirectTrailingSlash
     ENTER 16
-    LDG rbx, _req_path
-    LDG r12, _req_path_len
+    TLDG rbx, T_req_path
+    TLDG r12, T_req_path_len
     cmp r12, 2
     jb 8f
     lea r13, [r12 - 1]
     cmp byte ptr [rbx + r13], 47
     jne 8f
-    LDG r14, _req_query
-    LDG r15, _req_query_len
+    TLDG r14, T_req_query
+    TLDG r15, T_req_query_len
     lea rdi, [r12 + r15 + 2]
     call _arena_alloc
     test rax, rax

@@ -1,0 +1,26 @@
+16
+5
+16
+2
+--- state
+table t4_655 t4_655 CREATE TABLE t4_655(a, b)
+table t5_809 t5_809 CREATE TABLE t5_809(a, b)
+table t6_598 t6_598 CREATE TABLE t6_598(a, b)
+index i_t6_598_9101 t6_598 CREATE INDEX i_t6_598_9101 ON t6_598(a COLLATE NOCASE)
+table t7_315 t7_315 CREATE TABLE t7_315(a, b)
+index i_t4_655_9553 t4_655 CREATE INDEX i_t4_655_9553 ON t4_655(a)
+index i_t6_598_6602 t6_598 CREATE INDEX i_t6_598_6602 ON t6_598(a)
+index i_t5_809_9634 t5_809 CREATE INDEX i_t5_809_9634 ON t5_809(a COLLATE NOCASE)
+index i_t6_598_627 t6_598 CREATE INDEX i_t6_598_627 ON t6_598(a)
+index i_t4_655_4907 t4_655 CREATE INDEX i_t4_655_4907 ON t4_655(a)
+index i_t4_655_892 t4_655 CREATE INDEX i_t4_655_892 ON t4_655(a)
+index i_t7_315_5736 t7_315 CREATE INDEX i_t7_315_5736 ON t7_315(a)
+count t4_655: 16
+count t5_809: 5
+count t6_598: 16
+count t7_315: 2
+dump: 677457676 385628
+user_version: -554762478
+application_id: 998490695
+page_size: 1024
+integrity_check: ok

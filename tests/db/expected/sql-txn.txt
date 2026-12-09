@@ -1,0 +1,80 @@
+{"changes":0,"last_insert_id":"0"}
+{"changes":0,"last_insert_id":"0"}
+{"error":"SQLSTATE[HY000]: General error: 1 cannot start a transaction within a transaction"}
+{"changes":1,"last_insert_id":"1"}
+{"changes":1,"last_insert_id":"1"}
+[{"count(*)":0}]
+{"error":"SQLSTATE[HY000]: General error: 1 cannot commit - no transaction is active"}
+{"error":"SQLSTATE[HY000]: General error: 1 cannot rollback - no transaction is active"}
+{"changes":1,"last_insert_id":"1"}
+{"changes":1,"last_insert_id":"1"}
+{"changes":1,"last_insert_id":"1"}
+{"changes":1,"last_insert_id":"2"}
+{"changes":1,"last_insert_id":"2"}
+{"changes":1,"last_insert_id":"3"}
+{"changes":1,"last_insert_id":"3"}
+[{"a":1}]
+{"changes":1,"last_insert_id":"4"}
+{"changes":1,"last_insert_id":"4"}
+{"error":"SQLSTATE[HY000]: General error: 1 no such savepoint: s1"}
+{"error":"SQLSTATE[HY000]: General error: 1 no such savepoint: nosuch"}
+{"changes":1,"last_insert_id":"4"}
+[{"a":1},{"a":4}]
+{"changes":1,"last_insert_id":"4"}
+{"changes":1,"last_insert_id":"5"}
+{"changes":1,"last_insert_id":"5"}
+{"changes":1,"last_insert_id":"5"}
+{"changes":1,"last_insert_id":"6"}
+{"changes":1,"last_insert_id":"6"}
+{"changes":1,"last_insert_id":"6"}
+[{"a":1},{"a":4},{"a":5}]
+{"changes":1,"last_insert_id":"6"}
+{"changes":1,"last_insert_id":"7"}
+{"error":"SQLSTATE[23000]: Integrity constraint violation: 19 CHECK constraint failed: c > 0"}
+{"error":"SQLSTATE[23000]: Integrity constraint violation: 19 UNIQUE constraint failed: t.b"}
+{"error":"SQLSTATE[HY000]: General error: 1 cannot commit - no transaction is active"}
+[{"a":1},{"a":4},{"a":5}]
+{"changes":0,"last_insert_id":"7"}
+{"changes":1,"last_insert_id":"10"}
+{"error":"SQLSTATE[23000]: Integrity constraint violation: 19 CHECK constraint failed: c > 0"}
+{"error":"SQLSTATE[23000]: Integrity constraint violation: 19 CHECK constraint failed: c > 0"}
+{"error":"SQLSTATE[23000]: Integrity constraint violation: 19 CHECK constraint failed: c > 0"}
+[{"a":1},{"a":4},{"a":5}]
+{"error":"SQLSTATE[HY000]: General error: 1 cannot commit - no transaction is active"}
+{"error":"SQLSTATE[23000]: Integrity constraint violation: 19 CHECK constraint failed: c > 0"}
+[{"a":1},{"a":4},{"a":5},{"a":17}]
+[{"changes()":1,"total_changes()":11}]
+{"changes":1,"last_insert_id":"17"}
+[{"foreign_keys":1}]
+{"changes":1,"last_insert_id":"17"}
+[{"user_version":42}]
+{"changes":1,"last_insert_id":"17"}
+[{"journal_mode":"truncate"}]
+[{"journal_mode":"truncate"}]
+[{"journal_mode":"delete"}]
+[{"timeout":250}]
+[{"timeout":250}]
+{"changes":1,"last_insert_id":"17"}
+[{"synchronous":1}]
+{"changes":1,"last_insert_id":"17"}
+[{"recursive_triggers":1}]
+{"changes":1,"last_insert_id":"17"}
+[{"legacy_alter_table":1}]
+{"changes":1,"last_insert_id":"17"}
+{"changes":1,"last_insert_id":"17"}
+{"changes":1,"last_insert_id":"17"}
+{"changes":1,"last_insert_id":"17"}
+{"changes":1,"last_insert_id":"17"}
+[{"foreign_keys":1}]
+[{"user_version":42}]
+--- state
+PRAGMA foreign_keys=OFF;
+BEGIN TRANSACTION;
+CREATE TABLE t(a INTEGER PRIMARY KEY, b UNIQUE ON CONFLICT ROLLBACK, c CHECK (c > 0));
+INSERT INTO t VALUES(1,'a',1);
+INSERT INTO t VALUES(4,'d',1);
+INSERT INTO t VALUES(5,'e',1);
+INSERT INTO t VALUES(17,'q',1);
+COMMIT;
+42
+ok

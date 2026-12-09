@@ -117,7 +117,52 @@ class_alias(\Illuminate\Support\Arr::class, 'Arr');
 $factory->share('app_name', TEST_APP_NAME);
 $factory->share('errors', new ViewErrorBag);
 
-$only = $argv[1] ?? null;
+/**
+ * A case's environment: a first line `{{-- env: NAME=value ... --}}`
+ * (tests/blade/run.sh passes the same variables to `laravel view:render`).
+ */
+function case_env(string $path): array
+{
+    $env = [];
+    if (preg_match('/^\{\{--\s*env:\s*(.*?)\s*--\}\}/', (string) file_get_contents($path), $m)) {
+        foreach (preg_split('/\s+/', $m[1]) as $kv) {
+            [$k, $v] = array_pad(explode('=', $kv, 2), 2, '');
+            $env[$k] = $v;
+        }
+    }
+    return $env;
+}
+
+/**
+ * A case with MEMORY_REQUEST_LIMIT (or MEMORY_LIMIT) renders in a child PHP
+ * with that memory_limit. A
+ * fatal "Allowed memory size …" error leaves what was rendered (PHP flushes
+ * the output buffers at shutdown) followed by the CLI's message, whose
+ * " in <file> on line <n>" and stack trace are cut (our side has neither).
+ */
+function render_child(string $name, string $limit): string
+{
+    $cmd = escapeshellarg(PHP_BINARY).' -d memory_limit='.escapeshellarg($limit)
+        .' -d display_errors=stdout -d log_errors=0 '
+        .escapeshellarg(__FILE__).' --child '.escapeshellarg($name).' 2>/dev/null';
+    $out = (string) shell_exec($cmd);
+    return preg_replace('/ in \S+ on line \d+\n(Stack trace:\n(#\d+ .*\n)*)?/', "\n", $out);
+}
+
+/** Outputs above 1 MiB are kept as "md5 size" (<case>.md5) instead of the page. */
+function write_golden(string $out, string $name, string $html): void
+{
+    @unlink("$out/$name.html");
+    @unlink("$out/$name.md5");
+    if (strlen($html) > 1048576) {
+        file_put_contents("$out/$name.md5", md5($html).' '.strlen($html)."\n");
+    } else {
+        file_put_contents("$out/$name.html", $html);
+    }
+}
+
+$child = ($argv[1] ?? null) === '--child';
+$only = $child ? ($argv[2] ?? null) : ($argv[1] ?? null);
 $cases = glob($views.'/cases/*.blade.html');
 sort($cases);
 $n = 0;
@@ -126,12 +171,24 @@ foreach ($cases as $path) {
     if ($only !== null && $name !== $only) {
         continue;
     }
-    $factory->share('errors', OracleState::load($root.'/state', $name));   // tests/blade/state/<case>.tsv
-    $html = $factory->make('cases.'.$name)->render();
-    $factory->flushState();
-    file_put_contents("$out/$name.html", $html);
-    if ($only !== null) {
+    $env = case_env($path);
+    // MEMORY_REQUEST_LIMIT is PHP's per-request memory_limit (phase T);
+    // MEMORY_LIMIT, the process total, stands in when only it is set
+    $limit = $env['MEMORY_REQUEST_LIMIT'] ?? $env['MEMORY_LIMIT'] ?? null;
+    if (!$child && $limit !== null) {
+        $html = render_child($name, $limit);
+    } else {
+        $factory->share('errors', OracleState::load($root.'/state', $name));   // tests/blade/state/<case>.tsv
+        $html = $factory->make('cases.'.$name)->render();
+        $factory->flushState();
+    }
+    if ($child) {
         echo $html;
+        exit(0);
+    }
+    write_golden($out, $name, $html);
+    if ($only !== null) {
+        echo strlen($html) > 1048576 ? md5($html).' '.strlen($html)."\n" : $html;
     }
     $n++;
 }

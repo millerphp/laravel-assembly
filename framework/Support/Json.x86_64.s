@@ -3,8 +3,8 @@
 #  Used by the translator (lang/<locale>.json) and the json_decode() helper.
 #
 #  Objects become PHP arrays (assoc) or stdClass (ARRF_OBJECT); integers are
-#  V_INT. There are no floats: a fraction, an exponent or an integer beyond
-#  int64 sets the engine error and the result is null. Malformed JSON (PHP's
+#  V_INT; a fraction, an exponent or an integer beyond int64 is a V_FLOAT
+#  (correctly rounded, like zend_strtod). Malformed JSON (PHP's
 #  syntax errors, control characters in strings, unpaired UTF-16 surrogates,
 #  nesting deeper than 512) gives null. Strings are not UTF-8 validated.
 # ============================================================================
@@ -15,12 +15,14 @@
 .equ JD_ASSOC, 16
 .equ JD_ERR,   24
 .equ JD_MAX_DEPTH, 512
-BSS _jd_st, 32, 3
+
+SECTION_CONST
+jd_longmin: .ascii "9223372036854775808"
 
 # (t,a,b) _json_decode(ptr, len, assoc)
 FN _json_decode
     ENTER
-    LA rbx, _jd_st
+    TLA rbx, T_jd_st
     mov qword ptr [rbx + JD_POS], rdi
     add rsi, rdi
     mov qword ptr [rbx + JD_END], rsi
@@ -48,7 +50,7 @@ FN _json_decode
 
 # void _jd_ws() — skip JSON whitespace (leaf; clobbers rax, r8-r10)
 _jd_ws:
-    LA r8, _jd_st
+    TLA r8, T_jd_st
     mov r9, qword ptr [r8 + JD_POS]
     mov r10, qword ptr [r8 + JD_END]
 1:  cmp r9, r10
@@ -69,7 +71,7 @@ _jd_ws:
 
 # (t,a,b) _jd_fail() — record a syntax error, return null (leaf)
 _jd_fail:
-    LA r8, _jd_st
+    TLA r8, T_jd_st
     mov qword ptr [r8 + JD_ERR], 1
     mov eax, V_NULL
     xor edx, edx
@@ -83,7 +85,7 @@ _jd_value:
     ENTER 48
     mov rbx, rdi
     call _jd_ws
-    LA r12, _jd_st
+    TLA r12, T_jd_st
     mov r13, qword ptr [r12 + JD_POS]
     mov r14, qword ptr [r12 + JD_END]
     cmp r13, r14
@@ -269,7 +271,8 @@ _jd_value:
     mov qword ptr [r12 + JD_POS], r13
     jmp 39b
 
-50: xor r15d, r15d                  # number: r15 = negative
+50: mov rbx, r13                    # number: JSON grammar, then PHP's
+    xor r15d, r15d                  # int-or-double choice (r15 = negative)
     cmp eax, 45
     jne 51f
     mov r15d, 1
@@ -280,50 +283,114 @@ _jd_value:
     sub eax, 48
     cmp eax, 10
     jae 90f
-    xor r8d, r8d                    # magnitude
-    test eax, eax
-    jnz 52f
-    inc r13                         # a leading 0 stands alone
-    jmp 54f
-52: mov r9, 0x0ccccccccccccccc      # > (2^64 - 1) / 10 would overflow
-53: cmp r13, r14
-    jae 54f
-    movzx eax, byte ptr [r13]
-    sub eax, 48
-    cmp eax, 10
-    jae 54f
-    cmp r8, r9
-    ja 58f
-    imul r8, r8, 10
-    add r8, rax
+    mov r8, r13                     # first digit
     inc r13
-    jmp 53b
-54: cmp r13, r14                    # a fraction or exponent: a float
+    test eax, eax
+    jz 53f                          # a leading 0 stands alone
+52: call jd_digits
+53: mov r9, r13
+    sub r9, r8                      # integer digits
+    xor r10d, r10d                  # a fraction or an exponent: a double
+    cmp r13, r14
     jae 55f
     movzx eax, byte ptr [r13]
     cmp eax, 46
-    je 58f
-    or eax, 0x20
+    jne 54f
+    inc r13
+    call jd_digit1
+    test eax, eax
+    jz 90f
+    mov r10d, 1
+    cmp r13, r14
+    jae 55f
+    movzx eax, byte ptr [r13]
+54: or eax, 0x20
     cmp eax, 101
-    je 58f
-55: mov r9, 0x7fffffffffffffff
-    add r9, r15                     # 2^63 is allowed when negative
-    cmp r8, r9
-    ja 58f
-    mov qword ptr [r12 + JD_POS], r13
-    mov rdx, r8
-    test r15, r15
-    jz 56f
+    jne 55f
+    inc r13
+    cmp r13, r14
+    jae 90f
+    movzx eax, byte ptr [r13]
+    cmp eax, 43
+    je 541f
+    cmp eax, 45
+    jne 542f
+541: inc r13
+542: call jd_digit1
+    test eax, eax
+    jz 90f
+    mov r10d, 1
+55: mov qword ptr [r12 + JD_POS], r13
+    test r10, r10
+    jnz 57f
+    cmp r9, 19                      # ints beyond int64 become doubles
+    jb 56f
+    ja 57f
+    LA r10, jd_longmin
+    xor r11d, r11d
+551: cmp r11, 19
+    jae 552f
+    movzx eax, byte ptr [r8 + r11]
+    movzx ecx, byte ptr [r10 + r11]
+    inc r11
+    cmp eax, ecx
+    je 551b
+    jb 56f
+    jmp 57f
+552: test r15, r15                  # -9223372036854775808 fits
+    jz 57f
+56: xor edx, edx
+561: cmp r8, r13
+    jae 562f
+    movzx eax, byte ptr [r8]
+    inc r8
+    sub rax, 48
+    imul rdx, rdx, 10
+    add rdx, rax
+    jmp 561b
+562: test r15, r15
+    jz 563f
     neg rdx
-56: mov eax, V_INT
+563: mov eax, V_INT
     jmp 99f
-58: LSTR rdi, "json_decode: floats are not supported"
-    call _val_set_error
+57: mov rdi, rbx
+    mov rsi, r13
+    sub rsi, rbx
+    call _flt_strtod
+    mov rdx, rax
+    mov eax, V_FLOAT
+    jmp 99f
 
 90: call _jd_fail
     LEAVE
 99: xor ecx, ecx
     LEAVE
+
+# leaf: advance r13 over decimal digits (to r14); clobbers eax
+jd_digits:
+1:  cmp r13, r14
+    jae 2f
+    movzx eax, byte ptr [r13]
+    sub eax, 48
+    cmp eax, 10
+    jae 2f
+    inc r13
+    jmp 1b
+2:  ret
+
+# bool jd_digit1() — leaf: at least one digit at r13, then all of them
+jd_digit1:
+    cmp r13, r14
+    jae 3f
+    movzx eax, byte ptr [r13]
+    sub eax, 48
+    cmp eax, 10
+    jae 3f
+    call jd_digits
+    mov eax, 1
+    ret
+3:  xor eax, eax
+    ret
 
 # (ptr, len) _jd_string() — the string at the cursor ('"'), unescaped;
 # sets the error flag on failure
@@ -331,7 +398,7 @@ _jd_value:
 #   r15 escapes seen then output cursor; [rsp] output start
 _jd_string:
     ENTER 16
-    LA rbx, _jd_st
+    TLA rbx, T_jd_st
     mov r12, qword ptr [rbx + JD_POS]
     mov r13, qword ptr [rbx + JD_END]
     inc r12                         # contents

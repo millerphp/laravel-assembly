@@ -45,6 +45,23 @@ FN \name
     bl _h_iarg
 .endm
 
+// argument i as int|float (Z_PARAM_NUMBER) -> x0 type (V_INT / V_FLOAT), x1
+.macro NARG i
+    ldp x0, x1, [x19, #(\i * 24)]
+    ldr x2, [x19, #(\i * 24 + 16)]
+    bl _h_num
+    cbz x0, Lh_err_args
+.endm
+
+// argument i as a float (Z_PARAM_DOUBLE) -> x0 bits
+.macro DARG i
+    ldp x0, x1, [x19, #(\i * 24)]
+    ldr x2, [x19, #(\i * 24 + 16)]
+    bl _h_num
+    cbz x0, Lh_err_args
+    bl _h_as_dbl
+.endm
+
 // at least n arguments
 .macro NEED n
     cmp x20, #\n
@@ -88,9 +105,6 @@ FN \name
     mov x1, #\len
 .endm
 
-BSS _h_numbuf, 96, 4                // digits for number formatting
-BSS _h_spec, 48, 3                  // the sprintf conversion being parsed
-BSS _h_sb, 24, 3                    // string builder: buf, len, cap
 
 .equ SP_LEFT,  0
 .equ SP_PLUS,  8
@@ -110,6 +124,12 @@ h_dash:    .ascii "-"
 h_minus:   .ascii "-"
 h_plus:    .ascii "+"
 h_dots:    .ascii "..."
+.p2align 3
+h_pow10:   .quad 1, 10, 100, 1000, 10000, 100000, 1000000, 10000000
+           .quad 100000000, 1000000000, 10000000000, 100000000000
+           .quad 1000000000000, 10000000000000, 100000000000000
+           .quad 1000000000000000, 10000000000000000, 100000000000000000
+           .quad 1000000000000000000, 0x8AC7230489E80000
 h_at:      .ascii "@"
 h_sp_at:   .ascii " at "
 hs_ies:    .ascii "ies"
@@ -146,6 +166,11 @@ Lh_bool:                            // x0 = 0 / nonzero
 Lh_int:                             // x0 = n
     mov x1, x0
     mov x0, #V_INT
+    mov x2, #0
+    LEAVE
+Lh_float:                           // x0 = bits
+    mov x1, x0
+    mov x0, #V_FLOAT
     mov x2, #0
     LEAVE
 Lh_sb:                              // the string builder's contents
@@ -556,6 +581,59 @@ _h_iarg:
 1:  mov x0, x3
     ret
 
+// (type, value) _h_num(t, a, b) — Z_PARAM_NUMBER: ints and floats as they
+// are, bool/null as ints, numeric strings (no trailing data); type 0 for
+// anything else
+_h_num:
+    cmp x0, #V_INT
+    b.eq 1f
+    cmp x0, #V_FLOAT
+    b.eq 1f
+    cmp x0, #V_BOOL
+    b.eq 2f
+    cmp x0, #V_NULL
+    b.eq 3f
+    cmn x0, #1
+    b.eq 3f
+    cmp x0, #V_STR
+    b.eq 4f
+    mov x0, #0
+1:  ret
+2:  mov x0, #V_INT
+    ret
+3:  mov x0, #V_INT
+    mov x1, #0
+    ret
+4:  mov x0, x1
+    mov x1, x2
+    mov x2, #0
+    b _num_scan
+
+// bits _h_as_dbl(type, value) — leaf; an _h_num result as a double
+_h_as_dbl:
+    cmp x0, #V_INT
+    b.ne 1f
+    scvtf d0, x1
+    fmov x0, d0
+    ret
+1:  mov x0, x1
+    ret
+
+// (exact, bits) _h_exact(n) — leaf; (double)n, and whether it converts back
+_h_exact:
+    scvtf d0, x0
+    fmov x1, d0
+    movz x9, #0x43e0, lsl #48       // 2^63
+    fmov d1, x9
+    fcmp d0, d1
+    b.ge 1f
+    fcvtzs x9, d0
+    cmp x9, x0
+    cset x0, eq
+    ret
+1:  mov x0, #0
+    ret
+
 // ptr _h_alloc(n) — arena memory; 0 (and the error set) when exhausted
 _h_alloc:
     stp x29, x30, [sp, #-16]!
@@ -807,7 +885,7 @@ _sb_start:
     csel x19, x9, x0, lo
     mov x0, x19
     bl _h_alloc
-    LA x9, _h_sb
+    TLA x9, T_h_sb
     str x0, [x9]
     str xzr, [x9, #8]
     cmp x0, #0
@@ -819,7 +897,7 @@ _sb_start:
 
 // (ptr, len) _sb_done()
 _sb_done:
-    LA x9, _h_sb
+    TLA x9, T_h_sb
     ldp x0, x1, [x9]
     cbnz x0, 1f
     LA x0, h_empty
@@ -834,7 +912,7 @@ _sb_put:
     stp x21, x22, [sp, #32]
     mov x19, x0
     mov x20, x1
-    LA x21, _h_sb
+    TLA x21, T_h_sb
     ldr x10, [x21, #8]              // len
     ldr x11, [x21, #16]             // cap
     add x12, x10, x20
@@ -1008,7 +1086,7 @@ _h_sp_emit:
     mov x20, x1
     mov x21, x2
     mov x22, x3
-    LA x23, _h_spec
+    TLA x23, T_h_spec
     ldr x9, [x23, #SP_WIDTH]
     add x10, x20, x22
     subs x24, x9, x10
@@ -1098,6 +1176,8 @@ HANDLER _bf_is_numeric
     NEED 1
     ldr x9, [x19]
     cmp x9, #V_INT
+    b.eq Lh_true
+    cmp x9, #V_FLOAT
     b.eq Lh_true
     cmp x9, #V_STR
     b.ne Lh_false
@@ -1373,32 +1453,88 @@ HANDLER _bf_array_sum
     mov x2, x24
     b Lh_value
 
-// range(start, end, step = 1) — integers
+// range(start, end, step = 1) — PHP 8.3+: ints, or floats when an end is a
+// float or the step is not integral (size = round((hi - lo) / step + 1),
+// element i = start +- i * step). Non-numeric strings count as 0.
 HANDLER _bf_range
     NEED 2
-    IARG 0, 0
-    mov x21, x0
-    IARG 1, 0
-    mov x22, x0
-    IARG 2, 1
-    cmp x0, #0
-    cneg x23, x0, lt
-    cbz x23, Lh_err_args
-    subs x9, x22, x21
-    cneg x9, x9, lt
-    udiv x9, x9, x23
-    add x24, x9, #1                 // element count
-    mov x10, #0x100000
-    cmp x24, x10
-    b.hi Lh_err_args
-    cmp x22, x21
-    b.ge 1f
+    mov x23, #1                     // step (magnitude)
+    fmov d0, #1.0
+    fmov x24, d0                    // the step as a double
+    mov x25, #0                     // the step is not integral
+    mov x26, #0                     // the step is negative
+    cmp x20, #3
+    b.lo 5f
+    NARG 2
+    cmp x0, #V_FLOAT
+    b.ne 3f
+    ubfx x9, x1, #52, #11
+    cmp x9, #0x7ff
+    b.eq 97f
+    lsr x26, x1, #63
+    and x24, x1, #0x7fffffffffffffff
+    mov x0, x24
+    bl _flt_to_int
+    mov x23, x0
+    scvtf d0, x23
+    fmov d1, x24
+    fcmp d0, d1
+    cset x25, ne
+    b 4f
+3:  mov x23, x1
+    tbz x23, #63, 31f
     neg x23, x23
-1:  add x0, x24, #1
+    tbnz x23, #63, 97f              // PHP_INT_MIN
+    mov x26, #1
+31: scvtf d0, x23
+    fmov x24, d0
+4:  lsl x9, x24, #1
+    cbz x9, 97f                     // 0
+5:  ARG 0
+    bl _h_range_in
+    cbz x0, 97f
+    mov x27, x0
+    mov x21, x1                     // start: int, bits
+    mov x22, x2
+    ARG 1
+    bl _h_range_in
+    cbz x0, 97f
+    mov x28, x0
+    mov x19, x22
+    mov x22, x1                     // end: int, bits
+    mov x20, x2
+    cmp x27, #V_FLOAT
+    b.eq 20f
+    cmp x28, #V_FLOAT
+    b.eq 20f
+    cbnz x25, 20f
+// ints
+    cmp x21, x22
+    b.gt 11f
+    b.lt 12f
+    mov x24, #1                     // one element
+    b 13f
+11: sub x9, x21, x22                // decreasing
+    cmp x9, x23
+    b.lo 98f
+    neg x23, x23
+    b 14f
+12: cbnz x26, 99f
+    sub x9, x22, x21
+    cmp x9, x23
+    b.lo 98f
+14: cmp x23, #0
+    cneg x10, x23, lt
+    udiv x9, x9, x10
+    add x24, x9, #1
+13: mov x10, #0x100000
+    cmp x24, x10
+    b.hi 96f
+    add x0, x24, #1
     bl _arr_new
     cbz x0, Lh_oom
     mov x25, x0
-2:  cbz x24, 3f
+15: cbz x24, 16f
     mov x0, x25
     mov x1, #V_INT
     mov x2, x21
@@ -1406,9 +1542,119 @@ HANDLER _bf_range
     bl _h_push_value
     add x21, x21, x23
     sub x24, x24, #1
-    b 2b
-3:  mov x0, x25
+    b 15b
+16: mov x0, x25
     b Lh_arr
+// floats: x19 start, x20 end (bits), x24 step
+20: fmov d0, x19
+    fmov d1, x20
+    fmov d2, x24
+    mov x27, #1                     // direction
+    fcmp d0, d1
+    b.gt 21f
+    b.lt 22f
+    mov x0, #2
+    bl _arr_new
+    cbz x0, Lh_oom
+    mov x25, x0
+    mov x1, #V_FLOAT
+    mov x2, x19
+    mov x3, #0
+    bl _h_push_value
+    b 16b
+21: mov x27, #-1                    // decreasing
+    fsub d3, d0, d1
+    b 23f
+22: cbnz x26, 99f
+    fsub d3, d1, d0
+23: fcmp d3, d2
+    b.mi 98f
+    fdiv d3, d3, d2                 // size = round((hi - lo) / step + 1)
+    fmov d4, #1.0
+    fadd d3, d3, d4
+    movz x9, #0x4130, lsl #48       // 2^20
+    fmov d4, x9
+    fcmp d3, d4
+    b.ge 96f
+    fmov x0, d3
+    mov x1, #0
+    mov x2, #1
+    bl _flt_round
+    fmov d3, x0
+    fcvtzu x28, d3
+    add x0, x28, #1
+    bl _arr_new
+    cbz x0, Lh_oom
+    mov x25, x0
+    mov x26, #0                     // i
+24: cmp x26, x28
+    b.hs 16b
+    fmov d0, x19                    // element 0 = start
+    cbz x26, 26f
+    ucvtf d0, x26                   // element i = start +- i * step
+    fmov d2, x24
+    fmul d0, d0, d2
+    fmov d1, x19
+    cmp x27, #0
+    b.lt 25f
+    fadd d0, d1, d0
+    fmov d1, x20
+    fcmp d0, d1
+    b.gt 16b
+    b 26f
+25: fsub d0, d1, d0
+    fmov d1, x20
+    fcmp d0, d1
+    b.mi 16b
+26: mov x0, x25
+    mov x1, #V_FLOAT
+    fmov x2, d0
+    mov x3, #0
+    bl _h_push_value
+    add x26, x26, #1
+    b 24b
+96: LSTR x0, "range(): The supplied range exceeds the maximum array size"
+    bl _val_set_error
+    b Lh_null
+97: LSTR x0, "range(): Argument must be a finite, non-zero number"
+    bl _val_set_error
+    b Lh_null
+98: LSTR x0, "range(): Argument #3 ($step) must be less than the range spanned by argument #1 ($start) and argument #2 ($end)"
+    bl _val_set_error
+    b Lh_null
+99: LSTR x0, "range(): Argument #3 ($step) must be greater than 0 for increasing ranges"
+    bl _val_set_error
+    b Lh_null
+
+// (type, int, bits) _h_range_in(t, a, b) — a range() end: V_INT or V_FLOAT
+// (finite), 0 when invalid
+_h_range_in:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    cmp x0, #V_STR
+    b.ne 1f
+    cbz x2, 3f                      // "" is 0
+    mov x0, x1
+    mov x1, x2
+    mov x2, #0
+    bl _num_scan
+    cbnz x0, 2f
+3:  mov x0, #V_INT                  // non-numeric strings: 0
+    mov x1, #0
+    b 2f
+1:  bl _h_num
+    cbz x0, 9f
+2:  cmp x0, #V_FLOAT
+    b.eq 4f
+    scvtf d0, x1
+    fmov x2, d0
+    b 9f
+4:  mov x2, x1
+    ubfx x9, x1, #52, #11
+    cmp x9, #0x7ff
+    csel x0, xzr, x0, eq
+9:  ldp x29, x30, [sp], #16
+    ret
 
 // implode(separator, array) / implode(array) / join
 HANDLER _bf_implode
@@ -1623,14 +1869,14 @@ HANDLER _bf_str_repeat
     IARG 1, 0
     mov x23, x0
     tbnz x23, #63, Lh_err_args
-    mov x9, #0x400000
-    cmp x23, x9
-    b.hi Lh_oom
-    mul x24, x22, x23
-    cmp x24, x9
-    b.hi Lh_oom
-    mov x0, x24
-    bl _h_alloc
+    cbnz x22, 4f                    // str_repeat('', n) is '' at once (PHP)
+    mov x23, #0
+4:  mul x24, x22, x23               // no cap but the memory manager's
+    umulh x9, x22, x23
+    mov x0, #-1                     // overflow: certainly too big
+    cbnz x9, 3f
+    add x0, x24, #1
+3:  bl _h_alloc
     cbz x0, Lh_null
     mov x25, x0
     mov x26, x0
@@ -1852,76 +2098,183 @@ HANDLER _bf_json_encode
     NEED 1
     ARG 0
     bl _val_json
+    cbz x1, Lh_false                // INF / NAN / bad UTF-8: false
     b Lh_str
 
 // number_format(num, decimals = 0, decimal_separator = ".", thousands_separator = ",")
+// PHP's two paths: ints (and floats >= 2^52 that fit) are formatted exactly,
+// rounding half up for negative decimals; other floats are rounded with
+// round() and printed with "%.*F" (php_conv_fp: at most 318 digits, then
+// zeros)
 HANDLER _bf_number_format
     NEED 1
-    IARG 0, 0
-    mov x21, x0
+    NARG 0
+    mov x27, x0
+    mov x28, x1
     IARG 1, 0
-    cmp x0, #0
-    csel x22, xzr, x0, lt
-    cmp x22, #64
-    b.hi Lh_err_args
+    mov x21, x0                     // decimals
+    mov x9, #65536                  // keep the output in reason
+    cmp x21, x9
+    b.gt Lh_err_args
     LA x23, h_dot
     mov x24, #1
-    cmp x20, #3
-    b.lo 1f
+    HAS 2, 1f
     SARG 2
     mov x23, x0
     mov x24, x1
 1:  LA x25, h_comma
     mov x26, #1
-    cmp x20, #4
-    b.lo 2f
+    HAS 3, 2f
     SARG 3
     mov x25, x0
     mov x26, x1
-2:  cmp x21, #0
-    cneg x0, x21, lt
+2:  cmp x27, #V_INT
+    b.eq 10f
+    fmov d0, x28                    // a float >= 2^52 that fits: the int path
+    fabs d1, d0
+    movz x9, #0x4330, lsl #48       // 2^52
+    fmov d2, x9
+    fcmp d1, d2
+    b.lt 20f
+    movz x9, #0x43e0, lsl #48       // 2^63
+    fmov d2, x9
+    fcmp d0, d2
+    b.ge 20f
+    fneg d2, d2
+    fcmp d0, d2
+    b.lt 20f
+    fcvtzs x28, d0
+// ints: x28 = n
+10: lsr x22, x28, #63               // negative
+    cmp x28, #0
+    cneg x27, x28, lt               // |n| as unsigned (INT64_MIN stays 2^63)
+    tbz x21, #63, 13f
+    cmn x21, #19                    // round to tens, hundreds, ...
+    b.ge 11f
+    mov x27, #0
+    b 12f
+11: neg x9, x21
+    LA x10, h_pow10
+    ldr x10, [x10, x9, lsl #3]      // power
+    lsr x11, x10, #1                // half
+    udiv x12, x27, x10
+    msub x13, x12, x10, x27         // rest
+    mul x27, x12, x10
+    cmp x13, x11
+    b.lo 12f
+    add x27, x27, x10               // (wraps like PHP's unsigned math)
+12: cmp x27, #0
+    csel x22, xzr, x22, eq
+13: mov x0, x27
     mov x1, #10
     mov x2, #0
-    LA x3, _h_numbuf
+    TLA x3, T_h_numbuf
     bl _h_utoa
-    mov x27, x0                     // digit count
-    add x0, x22, #32
+    mov x1, x0                      // integral digits
+    TLA x0, T_h_numbuf
+    mov x2, #0                      // no fraction digits
+    mov x3, #0
+    b 40f
+// floats: x28 = bits
+20: and x9, x28, #0x7fffffffffffffff
+    ubfx x10, x28, #52, #11         // nan / inf (no sign)
+    cmp x10, #0x7ff
+    b.ne 21f
+    and x9, x28, #0xfffffffffffff
+    LSTR x0, "inf"
+    cbz x9, 211f
+    LSTR x0, "nan"
+211: mov x1, #3
+    b Lh_str
+21: lsr x22, x28, #63               // negative (0 and -0 are not)
+    cbnz x9, 22f
+    mov x22, #0
+22: mov x0, x9                      // round(|d|, decimals)
+    mov x1, x21
+    mov x2, #1
+    bl _flt_round
+    lsl x9, x0, #1
+    cmp x9, #0
+    csel x22, xzr, x22, eq
+    mov x27, x0
+    mov x0, #720
+    bl _h_alloc
+    cbz x0, Lh_null
+    mov x28, x0
+    cmp x21, #0
+    csel x21, xzr, x21, lt
+    mov x0, x27
+    mov x1, #70                     // 'F'
+    mov x2, x21
+    mov x3, x28
+    bl _flt_conv_fp
+    mov x9, x0                      // length
+    mov x1, x0
+    mov x2, #0
+    mov x3, #0
+    cbz x21, 24f
+    mov x10, #0                     // the point
+23: ldrb w11, [x28, x10]
+    cmp w11, #46
+    b.eq 231f
+    add x10, x10, #1
+    b 23b
+231: mov x1, x10
+    add x2, x28, x10
+    add x2, x2, #1
+    sub x3, x9, x10
+    sub x3, x3, #1
+24: mov x0, x28
+// emit: x0/x1 integral digits, x2/x3 fraction digits, x21 decimals, x22 sign
+40: mov x27, x0
+    mov x28, x1
+    mov x19, x2
+    mov x20, x3
+    cmp x21, #0
+    csel x9, x21, xzr, gt
+    add x0, x28, x28
+    add x0, x0, x9
+    add x0, x0, #16
     bl _sb_start
-    tbz x21, #63, 3f
+    cbz x22, 41f
     mov x0, #45
     bl _sb_byte
-3:  mov x9, #3                      // first group: 1-3 digits
-    udiv x10, x27, x9
-    msub x28, x10, x9, x27
-    cbnz x28, 4f
-    mov x28, #3
-4:  LA x19, _h_numbuf
-    mov x20, x27
-    mov x0, x19
-    mov x1, x28
+41: mov x9, #3                      // first group: 1-3 digits
+    udiv x10, x28, x9
+    msub x10, x10, x9, x28
+    cbnz x10, 42f
+    mov x10, #3
+42: mov x0, x27
+    mov x1, x10
+    add x27, x27, x10
+    sub x28, x28, x10
     bl _sb_put
-    add x19, x19, x28
-    sub x20, x20, x28
-5:  cbz x20, 6f
+43: cbz x28, 44f
     mov x0, x25
     mov x1, x26
     bl _sb_put
-    mov x0, x19
+    mov x0, x27
     mov x1, #3
     bl _sb_put
-    add x19, x19, #3
-    sub x20, x20, #3
-    b 5b
-6:  cbz x22, Lh_sb
+    add x27, x27, #3
+    sub x28, x28, #3
+    b 43b
+44: cmp x21, #0
+    b.le Lh_sb
     mov x0, x23
     mov x1, x24
     bl _sb_put
+    mov x0, x19
+    mov x1, x20
+    bl _sb_put
     mov x0, #48
-    mov x1, x22
+    sub x1, x21, x20
     bl _sb_fill
     b Lh_sb
 
-// max(...) / min(...) — several values, or one array
+// max(...) / min(...) — one array (zend_hash_minmax), two values (PHP's
+// frameless max/min: ints and floats compared as numbers when exact), or
+// more (the int / float / generic loop of PHP_FUNCTION(max))
 HANDLER _bf_max
     mov x21, #1
     b Lh_extreme
@@ -1929,42 +2282,492 @@ HANDLER _bf_min
     mov x21, #-1
 Lh_extreme:
     NEED 1
-    mov x22, x19                    // values: base, stride, count
-    mov x23, #24
-    mov x24, x20
-    cmp x20, #1
-    b.ne 1f
-    ARR_ARG 0, x9
+    cmp x20, #2
+    b.eq 20f
+    b.hi 30f
+    ARR_ARG 0, x9                   // one array
     ldr x24, [x9, #ARR_COUNT]
     ldr x22, [x9, #ARR_ENTRIES]
     add x22, x22, #ENT_VAL
-    mov x23, #ENT_SIZE
-1:  cbz x24, Lh_err_args
-    mov x25, x22                    // best so far
-    add x26, x22, x23
+    cbz x24, Lh_err_args
+    mov x25, x22
+    add x26, x22, #ENT_SIZE
     sub x27, x24, #1
-2:  cbz x27, 8f
-    ldp x0, x1, [x26]
-    ldr x2, [x26, #16]
+1:  cbz x27, 90f
+    ldp x0, x1, [x25]               // compare(best, candidate) * -dir > 0
+    ldr x2, [x25, #16]
+    ldp x3, x4, [x26]
+    ldr x5, [x26, #16]
+    bl _val_compare
+    neg x9, x21
+    mul x0, x0, x9
+    cmp x0, #0
+    csel x25, x26, x25, gt
+    add x26, x26, #ENT_SIZE
+    sub x27, x27, #1
+    b 1b
+// two values: lhs wins when (max) lhs >= rhs / (min) lhs < rhs
+20: add x26, x19, #24
+    ldp x9, x22, [x19]
+    ldp x10, x23, [x26]
+    cmp x9, #V_INT
+    b.ne 23f
+    cmp x10, #V_INT
+    b.ne 21f
+    cmp x22, x23
+    cset x0, ge
+    cset x1, lt
+    b 28f
+21: cmp x10, #V_FLOAT
+    b.ne 27f
+    mov x0, x22
+    bl _h_exact
+    cbz x0, 27f
+    fmov d0, x1
+    fmov d1, x23
+    b 26f
+23: cmp x9, #V_FLOAT
+    b.ne 27f
+    fmov d0, x22
+    cmp x10, #V_FLOAT
+    b.ne 24f
+    fmov d1, x23
+    b 26f
+24: cmp x10, #V_INT
+    b.ne 27f
+    mov x0, x23
+    bl _h_exact
+    cbz x0, 27f
+    fmov d0, x22
+    fmov d1, x1
+26: fcmp d0, d1
+    cset x0, ge
+    cset x1, mi
+    b 28f
+27: ldp x0, x1, [x19]               // generic: compare(lhs, rhs)
+    ldr x2, [x19, #16]
+    ldp x3, x4, [x26]
+    ldr x5, [x26, #16]
+    bl _val_compare
+    cmp x0, #0
+    cset x1, lt
+    cset x0, ge
+28: cmp x21, #0                     // x0: max picks lhs, x1: min picks lhs
+    csel x0, x0, x1, gt
+    cmp x0, #0
+    csel x25, x19, x26, ne
+    b 90f
+// three or more: x27 mode 0 int (x28 = best int), 1 float (x28 = bits), 2 generic
+30: mov x25, x19
+    mov x26, #1
+    ldp x9, x28, [x19]
+    mov x27, #2
+    cmp x9, #V_INT
+    b.ne 31f
+    mov x27, #0
+    b 32f
+31: cmp x9, #V_FLOAT
+    b.ne 32f
+    mov x27, #1
+32: cmp x26, x20
+    b.hs 90f
+    mov x9, #24
+    madd x22, x26, x9, x19          // args[i]
+    ldp x9, x23, [x22]
+    cmp x27, #1
+    b.lo 33f
+    b.eq 35f
+    b 38f
+33: cmp x9, #V_INT                  // int mode
+    b.ne 34f
+    cmp x21, #0
+    b.lt 331f
+    cmp x28, x23
+    b.ge 39f
+    b 332f
+331: cmp x28, x23
+    b.le 39f
+332: mov x28, x23
+    mov x25, x22
+    b 39f
+34: cmp x9, #V_FLOAT
+    b.ne 37f
+    mov x0, x28
+    bl _h_exact
+    cbz x0, 37f
+    mov x28, x1
+    mov x27, #1
+    ldp x9, x23, [x22]
+35: cmp x9, #V_FLOAT                // float mode
+    b.ne 36f
+    fmov d1, x23
+    b 351f
+36: cmp x9, #V_INT
+    b.ne 37f
+    mov x0, x23
+    bl _h_exact
+    cbz x0, 37f
+    fmov d1, x1
+351: fmov d0, x28                   // max: cur < x, min: cur > x
+    cmp x21, #0
+    b.lt 352f
+    fcmp d0, d1
+    b.mi 353f
+    b 39f
+352: fcmp d1, d0
+    b.mi 353f
+    b 39f
+353: fmov x28, d1
+    mov x25, x22
+    b 39f
+37: mov x27, #2                     // generic: compare(args[i], best) * dir > 0
+38: ldp x0, x1, [x22]
+    ldr x2, [x22, #16]
     ldp x3, x4, [x25]
     ldr x5, [x25, #16]
     bl _val_compare
     mul x0, x0, x21
     cmp x0, #0
-    csel x25, x26, x25, gt
-    add x26, x26, x23
-    sub x27, x27, #1
-    b 2b
-8:  ldp x0, x1, [x25]
+    csel x25, x22, x25, gt
+39: add x26, x26, #1
+    b 32b
+90: ldp x0, x1, [x25]
     ldr x2, [x25, #16]
     b Lh_value
 
+// floatval / doubleval: the (float) cast
+HANDLER _bf_floatval
+    NEED 1
+    ARG 0
+    bl _val_to_float
+    b Lh_float
+
+HANDLER _bf_is_float
+    NEED 1
+    ldr x9, [x19]
+    cmp x9, #V_FLOAT
+    cset x0, eq
+    b Lh_bool
+
+HANDLER _bf_pi
+    movz x0, #0x2d18
+    movk x0, #0x5444, lsl #16
+    movk x0, #0x21fb, lsl #32
+    movk x0, #0x4009, lsl #48
+    b Lh_float
+
+HANDLER _bf_sqrt
+    NEED 1
+    DARG 0
+    bl _m_sqrt
+    b Lh_float
+
+HANDLER _bf_is_finite
+    NEED 1
+    DARG 0
+    ubfx x9, x0, #52, #11
+    cmp x9, #0x7ff
+    cset x0, ne
+    b Lh_bool
+
+HANDLER _bf_is_infinite
+    NEED 1
+    DARG 0
+    lsl x9, x0, #1
+    movz x10, #0xffe0, lsl #48
+    cmp x9, x10
+    cset x0, eq
+    b Lh_bool
+
+HANDLER _bf_is_nan
+    NEED 1
+    DARG 0
+    lsl x9, x0, #1
+    movz x10, #0xffe0, lsl #48
+    cmp x9, x10
+    cset x0, hi
+    b Lh_bool
+
+// fdiv: IEEE division (no error for 0)
+HANDLER _bf_fdiv
+    NEED 2
+    DARG 0
+    mov x21, x0
+    DARG 1
+    fmov d0, x21
+    fmov d1, x0
+    fdiv d2, d0, d1
+    fmov x0, d2
+    fcmp d2, d2                     // 0/0, inf/inf: x86-64's default NaN
+    b.vc Lh_float
+    fcmp d0, d1
+    b.vs Lh_float
+    movz x0, #0xfff8, lsl #48
+    b Lh_float
+
+HANDLER _bf_fmod
+    NEED 2
+    DARG 0
+    mov x21, x0
+    DARG 1
+    mov x1, x0
+    mov x0, x21
+    bl _flt_fmod
+    b Lh_float
+
+// pow(base, exp): the ** operator
+HANDLER _bf_pow
+    NEED 2
+    ARG 1
+    mov x3, x0
+    mov x4, x1
+    mov x5, x2
+    ARG 0
+    bl _val_pow
+    b Lh_value
+
+// The C math functions PHP calls: musl's, bit for bit (Libm.arm64.s)
+.macro LIBM1 name, fn
+HANDLER \name
+    NEED 1
+    DARG 0
+    bl \fn
+    b Lh_float
+.endm
+.macro LIBM2 name, fn
+HANDLER \name
+    NEED 2
+    DARG 0
+    mov x21, x0
+    DARG 1
+    mov x1, x0
+    mov x0, x21
+    bl \fn
+    b Lh_float
+.endm
+LIBM1 _bf_exp, _m_exp
+LIBM1 _bf_expm1, _m_expm1
+LIBM1 _bf_log10, _m_log10
+LIBM1 _bf_log1p, _m_log1p
+LIBM1 _bf_sin, _m_sin
+LIBM1 _bf_cos, _m_cos
+LIBM1 _bf_tan, _m_tan
+LIBM1 _bf_asin, _m_asin
+LIBM1 _bf_acos, _m_acos
+LIBM1 _bf_atan, _m_atan
+LIBM1 _bf_sinh, _m_sinh
+LIBM1 _bf_cosh, _m_cosh
+LIBM1 _bf_tanh, _m_tanh
+LIBM1 _bf_asinh, _m_asinh
+LIBM1 _bf_acosh, _m_acosh
+LIBM1 _bf_atanh, _m_atanh
+LIBM2 _bf_atan2, _m_atan2
+LIBM2 _bf_hypot, _m_hypot
+
+// log(num, base = M_E): base 2 → log2, 10 → log10, 1 → NAN, <= 0 → error,
+// else log(num) / log(base)
+HANDLER _bf_log
+    NEED 1
+    DARG 0
+    mov x21, x0
+    cmp x20, #2
+    b.hs 1f
+    bl _m_log
+    b Lh_float
+1:  DARG 1
+    mov x22, x0
+    fmov d0, x22
+    fmov d1, #2.0
+    fcmp d0, d1
+    b.ne 2f
+    mov x0, x21
+    bl _m_log2
+    b Lh_float
+2:  fmov d1, #10.0
+    fcmp d0, d1
+    b.ne 3f
+    mov x0, x21
+    bl _m_log10
+    b Lh_float
+3:  fmov d1, #1.0
+    fcmp d0, d1
+    b.ne 4f
+    movz x0, #0x7ff8, lsl #48       // ZEND_NAN
+    b Lh_float
+4:  fcmp d0, #0.0
+    b.hi 5f
+    b.vs 5f
+    LSTR x0, "log(): Argument #2 ($base) must be greater than 0"
+    bl _val_set_error
+    b Lh_null
+5:  mov x0, x21
+    bl _m_log
+    mov x21, x0
+    mov x0, x22
+    bl _m_log
+    fmov d0, x21
+    fmov d1, x0
+    fdiv d2, d0, d1
+    fcmp d2, d2                     // inf/inf: x86's default NaN
+    b.vc 6f
+    fcmp d0, d1
+    b.vs 6f
+    movz x0, #0xfff8, lsl #48
+    b Lh_float
+6:  fmov x0, d2
+    b Lh_float
+
+// deg2rad: (num / 180.0) * M_PI; rad2deg: (num / M_PI) * 180.0
+HANDLER _bf_deg2rad
+    NEED 1
+    DARG 0
+    fmov d0, x0
+    movz x9, #0x4066, lsl #48       // 180.0
+    movk x9, #0x8000, lsl #32
+    fmov d1, x9
+    fdiv d0, d0, d1
+    movz x9, #0x2d18
+    movk x9, #0x5444, lsl #16
+    movk x9, #0x21fb, lsl #32
+    movk x9, #0x4009, lsl #48       // M_PI
+    fmov d1, x9
+    fmul d0, d0, d1
+    fmov x0, d0
+    b Lh_float
+
+HANDLER _bf_rad2deg
+    NEED 1
+    DARG 0
+    fmov d0, x0
+    movz x9, #0x2d18
+    movk x9, #0x5444, lsl #16
+    movk x9, #0x21fb, lsl #32
+    movk x9, #0x4009, lsl #48       // M_PI
+    fmov d1, x9
+    fdiv d0, d0, d1
+    movz x9, #0x4066, lsl #48       // 180.0
+    movk x9, #0x8000, lsl #32
+    fmov d1, x9
+    fmul d0, d0, d1
+    fmov x0, d0
+    b Lh_float
+
+// floor / ceil: always a float
+HANDLER _bf_floor
+    NEED 1
+    NARG 0
+    bl _h_as_dbl
+    fmov d0, x0
+    frintm d0, d0
+    fmov x0, d0
+    b Lh_float
+
+HANDLER _bf_ceil
+    NEED 1
+    NARG 0
+    bl _h_as_dbl
+    fmov d0, x0
+    frintp d0, d0
+    fmov x0, d0
+    b Lh_float
+
+// round(num, precision = 0, mode = PHP_ROUND_HALF_UP): always a float
+HANDLER _bf_round
+    NEED 1
+    NARG 0
+    mov x21, x0
+    mov x22, x1
+    IARG 1, 0
+    mov x9, #0x7fffffff             // as a C int
+    cmp x0, x9
+    csel x0, x9, x0, gt
+    mov x9, #-0x80000000
+    cmp x0, x9
+    csel x23, x9, x0, lt
+    IARG 2, 1
+    mov x24, x0
+    sub x9, x24, #1
+    cmp x9, #3
+    b.hi 2f
+    mov x0, x21
+    mov x1, x22
+    bl _h_as_dbl
+    cmp x21, #V_INT                 // an int with precision >= 0 is exact
+    b.ne 1f
+    tbz x23, #63, Lh_float
+1:  mov x1, x23
+    mov x2, x24
+    bl _flt_round
+    b Lh_float
+2:  LSTR x0, "round(): Argument #3 ($mode) must be a valid rounding mode (RoundingMode::*)"
+    bl _val_set_error
+    b Lh_null
+
+// intdiv(int, int)
+HANDLER _bf_intdiv
+    NEED 2
+    ARG 0
+    bl _h_long
+    cbz x1, Lh_err_args
+    mov x21, x0
+    ARG 1
+    bl _h_long
+    cbz x1, Lh_err_args
+    cbz x0, 1f
+    cmn x0, #1
+    b.ne 3f
+    mov x9, #0x8000000000000000
+    cmp x21, x9
+    b.eq 2f
+3:  sdiv x0, x21, x0
+    b Lh_int
+1:  LSTR x0, "Division by zero"
+    bl _val_set_error
+    b Lh_null
+2:  LSTR x0, "Division of PHP_INT_MIN by -1 is not an integer"
+    bl _val_set_error
+    b Lh_null
+
+// (int, ok) _h_long(t, a, b) — Z_PARAM_LONG: floats must be finite and in
+// range (then truncated)
+_h_long:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    bl _h_num
+    cbz x0, 8f
+    cmp x0, #V_INT
+    b.eq 7f
+    fmov d0, x1                     // -2^63 <= d < 2^63 (false for NAN)
+    movz x9, #0x43e0, lsl #48
+    fmov d1, x9
+    fcmp d0, d1
+    b.ge 8f
+    fneg d1, d1
+    fcmp d0, d1
+    b.lt 8f
+    fcvtzs x1, d0
+7:  mov x0, x1
+    mov x1, #1
+    ldp x29, x30, [sp], #16
+    ret
+8:  mov x0, #0
+    mov x1, #0
+    ldp x29, x30, [sp], #16
+    ret
+
+// abs(int|float): abs(PHP_INT_MIN) is a float
 HANDLER _bf_abs
     NEED 1
-    IARG 0, 0
-    cmp x0, #0
-    cneg x0, x0, lt
-    b Lh_int
+    NARG 0
+    cmp x0, #V_FLOAT
+    b.eq 1f
+    cmp x1, #0
+    cneg x0, x1, lt
+    tbz x0, #63, Lh_int
+    movz x0, #0x43e0, lsl #48       // 2^63
+    b Lh_float
+1:  and x0, x1, #0x7fffffffffffffff
+    b Lh_float
 
 // str_pad(string, length, pad_string = " ", pad_type = STR_PAD_RIGHT)
 HANDLER _bf_str_pad
@@ -2041,7 +2844,7 @@ HANDLER _bf_sprintf
     bl _sb_start
     mov x23, #0                     // position in the format
     mov x24, #1                     // next sequential argument
-    LA x26, _h_spec
+    TLA x26, T_h_spec
 1:  add x0, x21, x23
     sub x1, x22, x23
     mov x2, #37
@@ -2158,17 +2961,17 @@ HANDLER _bf_sprintf
     cmp w27, #99
     b.eq 67f
     cmp w27, #102
-    b.eq 68f
+    b.eq 70f
     cmp w27, #70
-    b.eq 68f
+    b.eq 70f
     cmp w27, #101
-    b.eq 68f
+    b.eq 70f
     cmp w27, #69
-    b.eq 68f
+    b.eq 70f
     cmp w27, #103
-    b.eq 61f
+    b.eq 70f
     cmp w27, #71
-    b.eq 61f
+    b.eq 70f
     b 98f
 60: ldp x0, x1, [x28]               // %s
     ldr x2, [x28, #16]
@@ -2183,10 +2986,7 @@ HANDLER _bf_sprintf
     mov x1, #0
     bl _h_sp_emit
     b 1b
-61: mov x25, #0                     // %d
-    b 610f
-68: mov x25, #1                     // %f on an integer: n.000000
-610: ldp x0, x1, [x28]
+61: ldp x0, x1, [x28]               // %d
     ldr x2, [x28, #16]
     bl _val_to_int
     mov x27, x0
@@ -2194,27 +2994,10 @@ HANDLER _bf_sprintf
     cneg x0, x0, lt
     mov x1, #10
     mov x2, #0
-    LA x3, _h_numbuf
+    TLA x3, T_h_numbuf
     bl _h_utoa
-    cbz x25, 615f
-    ldr x9, [x26, #SP_PREC]
-    tbz x9, #63, 614f
-    mov x9, #6
-614: mov x10, #40
-    cmp x9, x10
-    csel x9, x10, x9, hi
-    cbz x9, 615f
-    LA x3, _h_numbuf
-    mov w10, #46
-    strb w10, [x3, x0]
-    add x0, x0, #1
-    mov w10, #48
-616: strb w10, [x3, x0]
-    add x0, x0, #1
-    subs x9, x9, #1
-    b.ne 616b
-615: mov x3, x0
-    LA x2, _h_numbuf
+    mov x3, x0
+    TLA x2, T_h_numbuf
     tbz x27, #63, 611f
     LA x0, h_minus
     mov x1, #1
@@ -2247,13 +3030,107 @@ HANDLER _bf_sprintf
     bl _val_to_int
     mov x1, x25
     mov x2, x27
-    LA x3, _h_numbuf
+    TLA x3, T_h_numbuf
     bl _h_utoa
     mov x3, x0
-    LA x2, _h_numbuf
+    TLA x2, T_h_numbuf
     mov x0, #0
     mov x1, #0
     bl _h_sp_emit
+    b 1b
+// %e %E %f %F %g %G: php_sprintf_appenddouble
+70: ldp x0, x1, [x28]
+    ldr x2, [x28, #16]
+    bl _val_to_float
+    mov x25, x0
+    ldr x28, [x26, #SP_PREC]        // precision: 6 by default, at most 53
+    tbz x28, #63, 71f
+    mov x28, #6
+71: cmp x28, #53
+    mov x9, #53
+    csel x28, x9, x28, gt
+    ubfx x9, x25, #52, #11
+    cmp x9, #0x7ff
+    b.eq 78f
+    mov x0, #400
+    bl _h_alloc
+    cbz x0, Lh_null
+    mov x3, x0
+    str x3, [sp, #-16]!
+    orr w9, w27, #0x20
+    cmp w9, #103
+    b.eq 72f
+    mov x0, x25                     // e E f F
+    mov w1, w27
+    cmp w27, #102
+    mov w9, #70
+    csel w1, w9, w1, eq
+    mov x2, x28
+    bl _flt_conv_fp
+    mov x3, x0
+    ldr x2, [sp], #16
+    cbz x1, 74f
+    b 73f
+72: cmp x28, #0                     // g G: zend_gcvt, precision 0 means 1
+    csinc x1, x28, xzr, ne
+    mov w2, #101
+    cmp w27, #71
+    mov w9, #69
+    csel w2, w9, w2, eq
+    mov x0, x25
+    bl _flt_gcvt
+    mov x3, x0
+    ldr x2, [sp], #16
+    ldrb w9, [x2]
+    cmp w9, #45
+    b.ne 74f
+    add x2, x2, #1
+    sub x3, x3, #1
+73: LA x0, h_minus
+    mov x1, #1
+    b 76f
+74: ldr x9, [x26, #SP_PLUS]
+    cbz x9, 75f
+    LA x0, h_plus
+    mov x1, #1
+    b 76f
+75: mov x0, #0
+    mov x1, #0
+76: bl _h_sp_emit
+    b 1b
+// NaN / INF / -INF: never padded to the width; with '0' padding and a sign
+// the sign replaces the first character
+78: and x9, x25, #0xfffffffffffff
+    cbz x9, 781f
+    LSTR x0, "NaN"
+    mov x1, #3
+    mov x2, #0                      // not negative
+    b 782f
+781: LSTR x0, "-INF"
+    mov x1, #4
+    mov x2, #1
+    tbnz x25, #63, 782f
+    add x0, x0, #1
+    mov x1, #3
+    mov x2, #0
+782: ldr x9, [x26, #SP_PLUS]
+    orr x9, x9, x2
+    cbz x9, 783f
+    ldr x10, [x26, #SP_LEFT]
+    cbnz x10, 783f
+    ldr x10, [x26, #SP_PAD]
+    cmp x10, #48
+    b.ne 783f
+    mov x27, x0
+    mov x28, x1
+    mov w0, #45
+    mov w9, #43
+    cmp x2, #0
+    csel w0, w9, w0, eq
+    bl _sb_byte
+    add x0, x27, #1
+    sub x1, x28, #1
+783: bl _sb_put
     b 1b
 67: ldp x0, x1, [x28]               // %c
     ldr x2, [x28, #16]

@@ -5,32 +5,54 @@
 # ============================================================================
 .include "laravel.inc"
 
-.equ ENV_CAP, 16384
-BSS _env_buf, ENV_CAP, 4
-
 SECTION_DATA
 .p2align 3
+_env_buf: .quad 0                   # the .env text (its own mapping), or 0
 _env_len: .quad 0
 
-# void _env_load()
+# void _env_load() — the whole .env into a private mapping of its own size
+# (no cap; it runs before the memory manager is configured, which reads
+# MEMORY_LIMIT from here, so it cannot use the arena or the heap)
+#   rbx fd, r12 size, r13 buffer, r14 bytes read
 FN _env_load
     ENTER
     LSTR rdi, ".env"
-    call _file_read
+    xor esi, esi                    # O_RDONLY
+    call _open
+    movsxd rbx, eax
+    test rbx, rbx
+    js 9f
+    mov rdi, rbx
+    call _fstat_size
+    mov r12, rax
+    test r12, r12
+    jle 8f
+    xor edi, edi
+    lea rsi, [r12 + 1]
+    mov edx, PROT_READ | PROT_WRITE
+    mov ecx, MAP_PRIVATE | MAP_ANON
+    call _sys_mmap
     test rax, rax
-    jz 9f
-    mov rcx, ENV_CAP - 1
-    cmp rdx, rcx
-    cmovb rcx, rdx                  # min(len, ENV_CAP - 1)
-    mov rbx, rcx
-    mov rsi, rax
-    LA rdi, _env_buf
-    mov rdx, rbx
-    call _mem_copy
-    mov byte ptr [rax], 0
-    mov qword ptr [rip + _env_len], rbx
-9:  call _arena_reset
-    LEAVE
+    js 8f
+    mov r13, rax
+    xor r14d, r14d
+1:  cmp r14, r12
+    jae 2f
+    mov rdi, rbx
+    lea rsi, [r13 + r14]
+    mov rdx, r12
+    sub rdx, r14
+    call _read
+    test rax, rax
+    jle 2f
+    add r14, rax
+    jmp 1b
+2:  mov byte ptr [r13 + r14], 0
+    mov qword ptr [rip + _env_buf], r13
+    mov qword ptr [rip + _env_len], r14
+8:  mov rdi, rbx
+    call _close
+9:  LEAVE
 
 # (ptr, len) _env(key_cstr) — ptr = 0 when undefined
 #   rbx key, r12 cursor, r13 end, r14/r15 trimmed line,
@@ -47,7 +69,7 @@ FN _env
     mov rdx, rax
     mov rax, r12
     LEAVE
-1:  LA r12, _env_buf
+1:  mov r12, qword ptr [rip + _env_buf]
     mov r13, qword ptr [rip + _env_len]
     add r13, r12
 2:  cmp r12, r13

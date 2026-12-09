@@ -271,11 +271,11 @@ FN _validate
     call _session_put
     inc rbx
     jmp 51b
-52: LDG rdi, _req_query
-    LDG rsi, _req_query_len
+52: TLDG rdi, T_req_query
+    TLDG rsi, T_req_query_len
     call _vd_flash_input
-    LDG rdi, _req_body
-    LDG rsi, _req_body_len
+    TLDG rdi, T_req_body
+    TLDG rsi, T_req_body_len
     call _vd_flash_input
     call _redirect_back
     xor eax, eax
@@ -309,11 +309,11 @@ FN _validation_error
     mov rsi, rbx
     mov edi, SK_ERROR
     call _session_put
-    LDG rdi, _req_query
-    LDG rsi, _req_query_len
+    TLDG rdi, T_req_query
+    TLDG rsi, T_req_query_len
     call _vd_flash_input
-    LDG rdi, _req_body
-    LDG rsi, _req_body_len
+    TLDG rdi, T_req_body
+    TLDG rsi, T_req_body_len
     call _vd_flash_input
     call _redirect_back
     LEAVE
@@ -627,8 +627,8 @@ FN _redirect_back
     call _vd_local_path
     test rax, rax
     jnz 6f
-5:  LDG rbx, _req_path
-    LDG r12, _req_path_len
+5:  TLDG rbx, T_req_path
+    TLDG r12, T_req_path_len
     mov rdi, rbx
     mov rsi, r12
     call _vd_local_path

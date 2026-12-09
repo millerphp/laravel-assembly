@@ -1,0 +1,14 @@
+10
+9
+9
+4
+1
+--- state
+table big big CREATE TABLE big(a, b)
+index bigi big CREATE INDEX bigi ON big(a)
+count big: 1
+dump: 3307646159 157
+user_version: 1234
+application_id: -99
+page_size: 512
+integrity_check: ok

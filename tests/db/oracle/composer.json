@@ -1,0 +1,13 @@
+{
+    "name": "laravel-assembly/db-oracle",
+    "description": "Dev-only: runs tests/db cases with PDO sqlite and real illuminate/database to produce golden outputs.",
+    "type": "project",
+    "require": {
+        "php": "^8.2",
+        "ext-pdo_sqlite": "*",
+        "illuminate/database": "*",
+        "illuminate/events": "*",
+        "illuminate/pagination": "*"
+    },
+    "config": { "sort-packages": true }
+}

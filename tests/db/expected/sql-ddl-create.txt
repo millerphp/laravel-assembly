@@ -1,0 +1,72 @@
+{"changes":0,"last_insert_id":"0"}
+{"error":"SQLSTATE[HY000]: General error: 1 table t already exists"}
+{"changes":0,"last_insert_id":"0"}
+{"error":"SQLSTATE[HY000]: General error: 1 there is already a table named t"}
+{"changes":0,"last_insert_id":"0"}
+{"error":"SQLSTATE[HY000]: General error: 1 index i already exists"}
+{"changes":0,"last_insert_id":"0"}
+{"error":"SQLSTATE[HY000]: General error: 1 there is already an index named i"}
+{"changes":0,"last_insert_id":"0"}
+{"error":"SQLSTATE[HY000]: General error: 1 view v already exists"}
+{"error":"SQLSTATE[HY000]: General error: 1 table t already exists"}
+{"changes":0,"last_insert_id":"0"}
+{"error":"SQLSTATE[HY000]: General error: 1 no such table: main.nosuch"}
+{"error":"SQLSTATE[HY000]: General error: 1 views may not be indexed"}
+{"error":"SQLSTATE[HY000]: General error: 1 no such column: zz"}
+{"error":"SQLSTATE[HY000]: General error: 1 object name reserved for internal use: sqlite_x"}
+{"error":"SQLSTATE[HY000]: General error: 1 table sqlite_master may not be indexed"}
+{"error":"SQLSTATE[HY000]: General error: 1 no such table: main.nosuch"}
+{"error":"SQLSTATE[HY000]: General error: 1 cannot create BEFORE trigger on view: v"}
+{"error":"SQLSTATE[HY000]: General error: 1 cannot create INSTEAD OF trigger on table: t"}
+{"changes":0,"last_insert_id":"0"}
+{"error":"SQLSTATE[HY000]: General error: 1 trigger tr already exists"}
+{"changes":0,"last_insert_id":"0"}
+{"error":"SQLSTATE[HY000]: General error: 1 AUTOINCREMENT is only allowed on an INTEGER PRIMARY KEY"}
+{"error":"SQLSTATE[HY000]: General error: 1 table \"z\" has more than one primary key"}
+{"error":"SQLSTATE[HY000]: General error: 1 PRIMARY KEY missing on table w2"}
+{"error":"SQLSTATE[HY000]: General error: 1 duplicate column name: A"}
+{"error":"SQLSTATE[HY000]: General error: 1 view w already exists"}
+{"changes":0,"last_insert_id":"0"}
+{"changes":0,"last_insert_id":"0"}
+{"changes":0,"last_insert_id":"0"}
+{"changes":0,"last_insert_id":"0"}
+{"changes":0,"last_insert_id":"0"}
+{"error":"SQLSTATE[HY000]: General error: 1 missing datatype for opts.v"}
+{"changes":0,"last_insert_id":"0"}
+{"error":"SQLSTATE[HY000]: General error: 1 views may not be indexed"}
+{"changes":0,"last_insert_id":"0"}
+{"changes":0,"last_insert_id":"0"}
+[{"type":"table","name":"t","tbl_name":"t","sql":"CREATE TABLE t(a)"},{"type":"index","name":"i","tbl_name":"t","sql":"CREATE INDEX i on t(a)"},{"type":"view","name":"v","tbl_name":"v","sql":"CREATE VIEW v AS SELECT 1"},{"type":"view","name":"w","tbl_name":"w","sql":"CREATE VIEW w as select * from nosuch"},{"type":"trigger","name":"tr","tbl_name":"t","sql":"CREATE TRIGGER tr after insert on t begin select 1; end"},{"type":"table","name":"x","tbl_name":"x","sql":"CREATE TABLE x(a integer primary key autoincrement, b)"},{"type":"table","name":"sqlite_sequence","tbl_name":"sqlite_sequence","sql":"CREATE TABLE sqlite_sequence(name,seq)"},{"type":"table","name":"q","tbl_name":"q","sql":"CREATE TABLE q(a int primary key desc, b unique)"},{"type":"index","name":"sqlite_autoindex_q_1","tbl_name":"q","sql":null},{"type":"index","name":"sqlite_autoindex_q_2","tbl_name":"q","sql":null},{"type":"table","name":"r","tbl_name":"r","sql":"CREATE TABLE r(a integer primary key desc)"},{"type":"index","name":"sqlite_autoindex_r_1","tbl_name":"r","sql":null},{"type":"table","name":"u","tbl_name":"u","sql":"CREATE TABLE u(a, b, primary key(a, b), unique(a), unique(a, b))"},{"type":"index","name":"sqlite_autoindex_u_1","tbl_name":"u","sql":null},{"type":"index","name":"sqlite_autoindex_u_2","tbl_name":"u","sql":null},{"type":"table","name":"a b","tbl_name":"a b","sql":"CREATE TABLE \"a b\"(x)"},{"type":"table","name":"Big Name Table","tbl_name":"Big Name Table","sql":"CREATE TABLE \"Big Name Table\"  (x int , y text default 'q' )"},{"type":"index","name":"uq","tbl_name":"a b","sql":"CREATE UNIQUE INDEX uq ON \"a b\"(x) WHERE x > 0"},{"type":"table","name":"t2","tbl_name":"t2","sql":"CREATE TABLE t2(\n  a,\n  \"a:1\",\n  y,\n  \"x+1\",\n  c,\n  \"cast(1 as text)\" TEXT,\n  r REAL,\n  n NUM\n)"},{"type":"table","name":"t4","tbl_name":"t4","sql":"CREATE TABLE t4(\n  \"a very long column name number one\",\n  \"another very long column name\"\n)"}]
+--- state
+PRAGMA foreign_keys=OFF;
+BEGIN TRANSACTION;
+CREATE TABLE t(a);
+CREATE TABLE x(a integer primary key autoincrement, b);
+CREATE TABLE q(a int primary key desc, b unique);
+CREATE TABLE r(a integer primary key desc);
+CREATE TABLE u(a, b, primary key(a, b), unique(a), unique(a, b));
+CREATE TABLE IF NOT EXISTS "a b"(x);
+CREATE TABLE IF NOT EXISTS "Big Name Table"  (x int , y text default 'q' );
+CREATE TABLE t2(
+  a,
+  "a:1",
+  y,
+  "x+1",
+  c,
+  "cast(1 as text)" TEXT,
+  r REAL,
+  n NUM
+);
+INSERT INTO t2 VALUES(1,2,NULL,NULL,0,'1',1.0,1);
+CREATE TABLE t4(
+  "a very long column name number one",
+  "another very long column name"
+);
+CREATE VIEW v AS SELECT 1;
+CREATE VIEW w as select * from nosuch;
+CREATE TRIGGER tr after insert on t begin select 1; end;
+CREATE INDEX i on t(a);
+CREATE UNIQUE INDEX uq ON "a b"(x) WHERE x > 0;
+COMMIT;
+0
+ok

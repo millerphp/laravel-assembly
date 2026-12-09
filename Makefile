@@ -79,15 +79,20 @@ bin-path:
 sources:
 	@echo $(SOURCES)
 
-# Tests: HTTP smoke tests + Blade conformance for this target.
+# Tests: HTTP smoke tests + Blade and database conformance for this target.
 test: $(BIN)
 	tests/smoke.sh $(BIN)
 	BIN=$(BIN) tests/blade/run.sh
+	BIN=$(BIN) tests/db/run.sh
 
-# Regenerate tests/blade/expected with real Blade (needs PHP + composer).
+# Regenerate tests/blade/expected with real Blade and tests/db/expected with
+# real SQLite + illuminate/database (needs PHP + composer, and sqlite3).
 golden:
 	cd tests/blade/oracle && composer install --quiet --no-interaction
 	php tests/blade/oracle/render.php
+	cd tests/db/oracle && composer install --quiet --no-interaction
+	php tests/db/oracle/run.php
+	php tests/db/oracle/btw.php
 
 clean:
 	rm -rf build bin/laravel-*

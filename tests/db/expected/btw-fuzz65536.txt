@@ -1,0 +1,22 @@
+17
+0
+1
+12
+--- state
+table t2_581 t2_581 CREATE TABLE t2_581(a, b)
+table t5_961 t5_961 CREATE TABLE t5_961(a, b)
+table t6_838 t6_838 CREATE TABLE t6_838(a, b)
+index i_t2_581_464 t2_581 CREATE INDEX i_t2_581_464 ON t2_581(a)
+table t7_715 t7_715 CREATE TABLE t7_715(a, b)
+index i_t5_961_6221 t5_961 CREATE INDEX i_t5_961_6221 ON t5_961(a DESC)
+index i_t5_961_470 t5_961 CREATE INDEX i_t5_961_470 ON t5_961(a)
+index i_t5_961_8940 t5_961 CREATE INDEX i_t5_961_8940 ON t5_961(a)
+count t2_581: 17
+count t5_961: 0
+count t6_838: 1
+count t7_715: 12
+dump: 2405475951 132843
+user_version: 83392384
+application_id: -311039431
+page_size: 65536
+integrity_check: ok

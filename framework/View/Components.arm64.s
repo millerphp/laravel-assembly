@@ -52,15 +52,9 @@
 .equ CE_SIZE,  16
 .equ MAX_COMP, 32
 
-BSS _comp_stack, MAX_COMP*CE_SIZE, 3
-BSS _comp_cur, MAX_COMP*8, 3        // data of the components whose view is rendering
 
 SECTION_DATA
 .p2align 3
-.globl _comp_top, _comp_cur_top
-_comp_top:     .quad 0
-_comp_cur_top: .quad 0
-_ctag:         .space TG_SIZE
 
 // dst = address of entry idx of an ARR (clobbers x9)
 .macro ENTRY dst, arr, idx
@@ -368,7 +362,7 @@ FN _comp_tag_at
 71: cmp x26, #TK_SELF
     b.eq 90f
     mov x26, #TK_SLOT
-80: LA x9, _ctag
+80: TLA x9, T_ctag
     str x26, [x9, #TG_KIND]
     stp x23, x24, [x9, #TG_NAME]
     sub x10, x27, x25
@@ -376,7 +370,7 @@ FN _comp_tag_at
     str x21, [x9, #TG_AFTER]
     mov x0, x26
     LEAVE
-90: LA x9, _ctag
+90: TLA x9, T_ctag
     str xzr, [x9, #TG_KIND]
     mov x0, #TK_NONE
     LEAVE
@@ -400,7 +394,7 @@ FN _comp_find_close
     mov x1, x20
     bl _comp_tag_at
     cbz x0, 3f
-    LA x9, _ctag
+    TLA x9, T_ctag
     ldr x22, [x9, #TG_AFTER]
     cmp x0, #TK_OPEN
     b.eq 4f
@@ -627,7 +621,7 @@ FN _comp_parse_attrs
 // (ptr, len) _cm_escape(ptr, len) — e() into the arena
 FN _cm_escape
     ENTER
-    LDG x19, _res_len
+    TLDG x19, T_res_len
     bl _echo_e
     mov x0, x19
     bl _capture_from
@@ -762,7 +756,7 @@ FN _cm_static_value
     mov x0, x19
     mov x1, x21
     LEAVE
-1:  LDG x22, _res_len
+1:  TLDG x22, T_res_len
 2:  cmp x19, x20
     b.hs 8f
     mov x23, x19                    // text up to the next '{'
@@ -1050,7 +1044,7 @@ FN _cm_css
     mov x20, x1
     mov x21, x2
     mov x22, x3
-    LDG x23, _res_len
+    TLDG x23, T_res_len
     mov x24, #0                     // pieces written
     cmp x19, #V_NULL
     b.eq 8f
@@ -1126,7 +1120,7 @@ Lcss_piece:
 FN _attrs_to_str
     ENTER
     mov x19, x0
-    LDG x20, _res_len
+    TLDG x20, T_res_len
     mov x21, #0
     cbz x19, 8f
 1:  ldr x9, [x19, #ARR_COUNT]
@@ -1429,7 +1423,7 @@ FN _attrs_merge
     ldr x2, [sp, #32]
     bl _val_truthy
     str x0, [sp, #56]               // value kept?
-12: LDG x9, _res_len
+12: TLDG x9, T_res_len
     str x9, [sp, #16]               // build the joined string
     cbz x28, 13f
     mov x0, x26
@@ -2212,7 +2206,7 @@ FN _cm_new_slot
 // output, trimmed (ob_start() ... trim(ob_get_clean()))
 FN _cm_render_body
     ENTER
-    LDG x19, _res_len
+    TLDG x19, T_res_len
     bl _render
     mov x0, x19
     bl _capture_from
@@ -2225,7 +2219,7 @@ FN _comp_component
     sub sp, sp, #112
     mov x19, x0
     mov x20, x1
-    LA x9, _ctag
+    TLA x9, T_ctag
     ldr x10, [x9, #TG_KIND]
     ldp x21, x22, [x9, #TG_NAME]
     ldp x23, x24, [x9, #TG_ATTRS]
@@ -2389,7 +2383,7 @@ FN _comp_component
     mov x2, x22
     bl _cm_report
 80: ldr x0, [sp, #96]
-    STG x0, _last_tag_end, x9
+    TSTG x0, T_last_tag_end, x9
     mov x1, x20
     bl _skip_nl
     LEAVE_SP
@@ -2403,7 +2397,7 @@ FN _comp_slot
     sub sp, sp, #48
     mov x19, x0
     mov x20, x1
-    LA x9, _ctag
+    TLA x9, T_ctag
     ldp x21, x22, [x9, #TG_NAME]
     ldp x23, x24, [x9, #TG_ATTRS]
     ldr x25, [x9, #TG_AFTER]
@@ -2473,12 +2467,12 @@ FN _comp_slot
     ldr x2, [sp, #24]
     bl _cm_new_slot
     mov x23, x0
-    LDG x9, _comp_top               // into the innermost component's slots
+    TLDG x9, T_comp_top               // into the innermost component's slots
     cbz x9, 8f
     cmp x9, #MAX_COMP
     b.hi 8f
     sub x9, x9, #1
-    LA x10, _comp_stack
+    TLA x10, T_comp_stack
     add x24, x10, x9, lsl #4
     ldr x0, [x24, #CE_SLOTS]
     cbnz x0, 6f
@@ -2491,7 +2485,7 @@ FN _comp_slot
     mov x4, #OBJ_SLOT
     mov x5, x23
     bl _cm_set
-8:  STG x27, _last_tag_end, x9
+8:  TSTG x27, T_last_tag_end, x9
     mov x0, x27
     mov x1, x20
     bl _skip_nl
@@ -2514,46 +2508,46 @@ Lslot_has_dash:
 // --- the component stacks ---------------------------------------------------
 // void _cm_push(data) — a component whose body renders next
 FN _cm_push
-    LDG x9, _comp_top
+    TLDG x9, T_comp_top
     cmp x9, #MAX_COMP
     b.hs 9f
-    LA x10, _comp_stack
+    TLA x10, T_comp_stack
     add x10, x10, x9, lsl #4
     str x0, [x10, #CE_DATA]
     str xzr, [x10, #CE_SLOTS]
 9:  add x9, x9, #1
-    STG x9, _comp_top, x10
+    TSTG x9, T_comp_top, x10
     ret
 
 // slots|0 _cm_pop()
 FN _cm_pop
-    LDG x9, _comp_top
+    TLDG x9, T_comp_top
     mov x0, #0
     cbz x9, 9f
     sub x9, x9, #1
-    STG x9, _comp_top, x10
+    TSTG x9, T_comp_top, x10
     cmp x9, #MAX_COMP
     b.hs 9f
-    LA x10, _comp_stack
+    TLA x10, T_comp_stack
     add x10, x10, x9, lsl #4
     ldr x0, [x10, #CE_SLOTS]
 9:  ret
 
 // void _cm_cur_push(data) / _cm_cur_pop() — components whose view renders
 FN _cm_cur_push
-    LDG x9, _comp_cur_top
+    TLDG x9, T_comp_cur_top
     cmp x9, #MAX_COMP
     b.hs 9f
-    LA x10, _comp_cur
+    TLA x10, T_comp_cur
     str x0, [x10, x9, lsl #3]
 9:  add x9, x9, #1
-    STG x9, _comp_cur_top, x10
+    TSTG x9, T_comp_cur_top, x10
     ret
 FN _cm_cur_pop
-    LDG x9, _comp_cur_top
+    TLDG x9, T_comp_cur_top
     cbz x9, 9f
     sub x9, x9, #1
-    STG x9, _comp_cur_top, x10
+    TSTG x9, T_comp_cur_top, x10
 9:  ret
 
 // slot|0 _cm_consume(key_ptr, key_len) — getConsumableComponentData(): the
@@ -2563,26 +2557,26 @@ FN _cm_consume
     ENTER
     mov x19, x0
     mov x20, x1
-    LDG x21, _comp_cur_top
+    TLDG x21, T_comp_cur_top
     cmp x21, #MAX_COMP
     b.ls 1f
     mov x21, #MAX_COMP
 1:  cbz x21, 3f
     sub x21, x21, #1
-    LA x9, _comp_cur
+    TLA x9, T_comp_cur
     ldr x0, [x9, x21, lsl #3]
     mov x1, x19
     mov x2, x20
     bl _cm_find
     cbnz x0, 9f
     b 1b
-3:  LDG x21, _comp_top
+3:  TLDG x21, T_comp_top
     cmp x21, #MAX_COMP
     b.ls 4f
     mov x21, #MAX_COMP
 4:  cbz x21, 8f
     sub x21, x21, #1
-    LA x9, _comp_stack
+    TLA x9, T_comp_stack
     add x9, x9, x21, lsl #4
     ldr x0, [x9, #CE_DATA]
     mov x1, x19
@@ -2615,7 +2609,7 @@ FN _bd_props
     ENTER
     sub sp, sp, #32
     mov x20, x1
-    LA x9, _dir_tok
+    TLA x9, T_dir_tok
     ldr x0, [x9, #DT_ARGS]
     ldr x1, [x9, #DT_ALEN]
     cbz x0, 99f
@@ -2762,7 +2756,7 @@ FN _bd_aware
     ENTER
     sub sp, sp, #48
     mov x20, x1
-    LA x9, _dir_tok
+    TLA x9, T_dir_tok
     ldr x0, [x9, #DT_ARGS]
     ldr x1, [x9, #DT_ALEN]
     cbz x0, 99f

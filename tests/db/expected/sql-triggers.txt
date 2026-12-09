@@ -1,0 +1,72 @@
+{"changes":0,"last_insert_id":"0"}
+{"changes":0,"last_insert_id":"0"}
+{"changes":0,"last_insert_id":"0"}
+{"changes":0,"last_insert_id":"0"}
+{"changes":0,"last_insert_id":"0"}
+{"changes":0,"last_insert_id":"0"}
+{"changes":0,"last_insert_id":"0"}
+{"changes":0,"last_insert_id":"0"}
+{"changes":2,"last_insert_id":"2"}
+[{"changes()":2,"total_changes()":6,"last_insert_rowid()":2}]
+{"error":"SQLSTATE[23000]: Integrity constraint violation: 19 negative a"}
+{"changes":1,"last_insert_id":"3"}
+{"changes":1,"last_insert_id":"3"}
+{"changes":1,"last_insert_id":"3"}
+[{"changes()":1,"total_changes()":13}]
+{"changes":1,"last_insert_id":"3"}
+[{"id":1,"a":10,"b":1},{"id":3,"a":3,"b":null}]
+[{"id":1,"msg":"ai2 1"},{"id":2,"msg":"ai 1 1"},{"id":3,"msg":"ai2 2"},{"id":5,"msg":"ai2 3"},{"id":6,"msg":"ai 3 3"},{"id":7,"msg":"au 1->10"},{"id":8,"msg":"bd 2"}]
+{"error":"SQLSTATE[HY000]: General error: 1 RAISE() may only be used within a trigger-program"}
+{"changes":1,"last_insert_id":"3"}
+{"changes":1,"last_insert_id":"3"}
+{"changes":1,"last_insert_id":"1"}
+[{"n":1},{"n":2}]
+{"changes":1,"last_insert_id":"1"}
+{"changes":1,"last_insert_id":"3"}
+[{"n":1,"count(*)":1},{"n":2,"count(*)":2},{"n":3,"count(*)":1},{"n":4,"count(*)":1},{"n":5,"count(*)":1}]
+{"changes":1,"last_insert_id":"3"}
+{"changes":1,"last_insert_id":"3"}
+{"changes":1,"last_insert_id":"1"}
+{"error":"SQLSTATE[23000]: Integrity constraint violation: 19 UNIQUE constraint failed: f.x"}
+{"changes":0,"last_insert_id":"1"}
+{"changes":0,"last_insert_id":"1"}
+{"error":"SQLSTATE[23000]: Integrity constraint violation: 19 nine"}
+[{"x":1},{"x":8},{"x":9}]
+[{"msg":"f 1"},{"msg":"f 1"},{"msg":"f 8"},{"msg":"f 9"}]
+{"changes":2,"last_insert_id":"3"}
+{"error":"SQLSTATE[HY000]: General error: 1 no such trigger: t_ai2"}
+{"changes":2,"last_insert_id":"3"}
+{"changes":2,"last_insert_id":"3"}
+[{"type":"table","name":"log"},{"type":"table","name":"r"},{"type":"trigger","name":"r_ai"},{"type":"table","name":"f"},{"type":"index","name":"sqlite_autoindex_f_1"},{"type":"trigger","name":"f_bi"},{"type":"trigger","name":"f_fail"}]
+--- state
+PRAGMA foreign_keys=OFF;
+BEGIN TRANSACTION;
+CREATE TABLE log(id INTEGER PRIMARY KEY, msg);
+INSERT INTO log VALUES(1,'ai2 1');
+INSERT INTO log VALUES(2,'ai 1 1');
+INSERT INTO log VALUES(3,'ai2 2');
+INSERT INTO log VALUES(5,'ai2 3');
+INSERT INTO log VALUES(6,'ai 3 3');
+INSERT INTO log VALUES(7,'au 1->10');
+INSERT INTO log VALUES(8,'bd 2');
+INSERT INTO log VALUES(9,'f 1');
+INSERT INTO log VALUES(10,'f 1');
+INSERT INTO log VALUES(11,'f 8');
+INSERT INTO log VALUES(12,'f 9');
+CREATE TABLE r(n);
+INSERT INTO r VALUES(1);
+INSERT INTO r VALUES(2);
+INSERT INTO r VALUES(2);
+INSERT INTO r VALUES(3);
+INSERT INTO r VALUES(4);
+INSERT INTO r VALUES(5);
+CREATE TABLE f(x UNIQUE);
+INSERT INTO f VALUES(1);
+INSERT INTO f VALUES(8);
+INSERT INTO f VALUES(9);
+CREATE TRIGGER r_ai AFTER INSERT ON r WHEN new.n < 5 BEGIN INSERT INTO r VALUES (new.n + 1); END;
+CREATE TRIGGER f_bi BEFORE INSERT ON f BEGIN INSERT INTO log(msg) VALUES ('f ' || new.x); END;
+CREATE TRIGGER f_fail AFTER INSERT ON f WHEN new.x = 9 BEGIN SELECT RAISE(FAIL, 'nine'); END;
+COMMIT;
+0
+ok

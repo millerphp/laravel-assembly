@@ -58,7 +58,7 @@ FN _auth_login
     ENTER
     mov rbx, rdi
     call _session_regenerate
-    LDG rax, _sess_cur
+    TLDG rax, T_sess_cur
     test rax, rax
     jz 9f
     mov qword ptr [rax + S_USER], rbx
@@ -70,7 +70,7 @@ FN _auth_logout
 
 # id _auth_id() — 0 for a guest (or a user id that no longer exists)
 FN _auth_id
-    LDG rcx, _sess_cur
+    TLDG rcx, T_sess_cur
     xor eax, eax
     test rcx, rcx
     jz 1f
@@ -200,7 +200,7 @@ FN _else_auth_cond
     mov rbp, rsp
     push rbx
     sub rsp, 8
-    LA rax, _dir_tok
+    TLA rax, T_dir_tok
     xor ebx, ebx
     cmp qword ptr [rax + DT_NLEN], 8        # "elseauth"; "elseguest" is 9
     sete bl

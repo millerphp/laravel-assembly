@@ -56,7 +56,10 @@ diff.sh on both arches.
 - Unknown component / missing include renders nothing + a stderr message (Blade throws).
 - Bound component attribute expressions evaluate once (Blade: twice).
 - `@env` has no wildcards; `json_encode` ignores its flags arg (`@json` applies hex flags itself).
-- No floats: inexact `/` is an error.
+- Floats (phase D1) follow PHP 8.5 exactly (see ENGINE.md "Floats"; `**`, `pow()` and the math
+  functions are musl's libm, bit for bit — ENGINE.md "Libm"), except: PHP's
+  diagnostics (lossy float→int deprecations, "NAN coerced to string") are not emitted; `round()`
+  takes modes 1–4 only (no `RoundingMode` enum).
 - Phase 5 (sessions/auth), vs Laravel: cookies are not encrypted and there is no `XSRF-TOKEN`
   cookie; the session cookie has no `expires` (a browser-session cookie) and is only sent when the
   browser lacks the id; sessions start lazily (first `csrf_token()`/flash/login) and live in memory
@@ -72,11 +75,11 @@ diff.sh on both arches.
   affects `trans_choice()`; plural rules exist for Laravel's one-form (index 0) and two-form families
   (`en`-like `n == 1`, `fr`-like `n <= 1`) — the 3–6-form locales (`ru`, `pl`, `cs`, `ar`, …) get index 0;
   `:Name`/`:NAME` and their values are upper-cased ASCII-only (Laravel: `mb_strtoupper`); conditions
-  are compared as PHP 8 does but without floats (`{1.5}`, `[0.5,*]` compare as strings); a lang file
+  are compared as PHP 8 does (`{1.5}`, `[0.5,*]` compare numerically); a lang file
   with invalid JSON is reported on stderr and treated as empty (Laravel throws); a non-string line
   (a number) is returned as its string; closures and `stringable` handlers in replacements don't
   exist; `@lang` with a `[`-first argument is always the block form, as in Blade. `json_decode`:
-  no floats (an engine error), `depth`/`flags` ignored, UTF-8 not validated.
+  `depth`/`flags` ignored, UTF-8 not validated.
 
 ## Pre-existing bugs (noted, not fixed)
 

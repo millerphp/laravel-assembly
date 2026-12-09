@@ -37,8 +37,8 @@ FN _PageController_spoof
     bl _response_type
     LSTR x0, "Method: "
     bl _echo_cstr
-    LDG x0, _req_method
-    LDG x1, _req_method_len
+    TLDG x0, T_req_method
+    TLDG x1, T_req_method_len
     bl _echo
     LSTR x0, "\n"
     bl _echo_cstr

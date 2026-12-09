@@ -1,0 +1,32 @@
+-- fixture: sqlmix
+-- Read-only PRAGMAs (statement and pragma_* table-valued forms) plus sqlite_master / sqlite_schema queries.
+PRAGMA table_info(nums);
+PRAGMA table_info('people');
+PRAGMA table_xinfo(gen);
+PRAGMA table_info("odd name");
+PRAGMA table_info(nosuch);
+PRAGMA index_list(people);
+PRAGMA index_list(kv);
+PRAGMA index_info(nums_parity);
+PRAGMA index_xinfo(nums_sq);
+PRAGMA index_xinfo(people_city_lower);
+PRAGMA foreign_key_list(tree);
+PRAGMA user_version;
+PRAGMA schema_version;
+PRAGMA page_size;
+PRAGMA page_count;
+PRAGMA freelist_count;
+PRAGMA encoding;
+PRAGMA foreign_keys;
+PRAGMA application_id;
+PRAGMA main.table_info(empty);
+SELECT name, type FROM pragma_table_info('events') WHERE dflt_value IS NOT NULL;
+SELECT * FROM pragma_index_list('nums') ORDER BY name;
+SELECT count(*) FROM pragma_table_info('mixed');
+SELECT p.name, i.name AS idx FROM sqlite_master p JOIN pragma_index_list(p.name) i WHERE p.type = 'table' ORDER BY 1, 2;
+SELECT type, name, tbl_name FROM sqlite_master ORDER BY name;
+SELECT name FROM sqlite_schema WHERE type = 'index' AND sql IS NULL;
+SELECT sql FROM sqlite_master WHERE name = 'kv';
+SELECT count(*) FROM sqlite_master WHERE rootpage > 0;
+SELECT * FROM pragma_table_info('nums', 'main');
+SELECT * FROM pragma_table_info();

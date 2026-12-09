@@ -17,6 +17,8 @@
 .equ V_TABLE,   6     /* a = static collection (COLL_* layout in laravel.inc) */
 .equ V_ROW,     7     /* a = collection, b = row (array of field cstrings) */
 .equ V_OBJECT,  8     /* a = builtin class id (OBJ_*), b = instance pointer */
+.equ V_FLOAT,   9     /* a = IEEE-754 binary64 bits (PHP float) */
+.equ V_BLOB,   16     /* a = ptr, b = len: an SQLite BLOB (database layer only; PHP sees a string) */
 
 .equ SLOT_SIZE, 24    /* [type, a, b] */
 .equ SLOT_T, 0

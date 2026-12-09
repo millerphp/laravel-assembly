@@ -1,0 +1,21 @@
+{"table":"sqlite_schema","rowid":1,"values":["table","users","users",2,"CREATE TABLE \"users\" (\n  \"id\" integer primary key autoincrement not null,\n  \"name\" varchar not null,\n  \"email\" varchar not null,\n  \"created_at\" datetime,\n  \"updated_at\" datetime\n)"]}
+{"table":"sqlite_schema","rowid":2,"values":["table","sqlite_sequence","sqlite_sequence",3,"CREATE TABLE sqlite_sequence(name,seq)"]}
+{"table":"sqlite_schema","rowid":3,"values":["index","users_email_unique","users",4,"CREATE UNIQUE INDEX \"users_email_unique\" on \"users\" (\"email\")"]}
+{"table":"sqlite_schema","rowid":4,"values":["table","posts","posts",5,"CREATE TABLE \"posts\" (\n  \"id\" integer primary key autoincrement not null,\n  \"user_id\" integer not null,\n  \"title\" varchar not null,\n  \"slug\" varchar not null,\n  \"body\" text not null,\n  \"views\" integer not null default '0',\n  \"published_at\" datetime,\n  \"created_at\" datetime,\n  \"updated_at\" datetime,\n  foreign key(\"user_id\") references \"users\"(\"id\") on delete cascade\n)"]}
+{"table":"sqlite_schema","rowid":5,"values":["index","posts_user_id_index","posts",6,"CREATE INDEX \"posts_user_id_index\" on \"posts\" (\"user_id\")"]}
+{"table":"users","rowid":1,"values":[null,"Ada Lovelace","ada@example.com","2024-01-01 09:00:00","2024-01-01 09:00:00"]}
+{"table":"users","rowid":2,"values":[null,"Alan Turing","alan@example.com","2024-02-01 10:00:00","2024-02-01 10:00:00"]}
+{"table":"users","rowid":3,"values":[null,"Grace Hopper","grace@example.com","2024-03-01 11:00:00","2024-03-05 12:00:00"]}
+{"table":"sqlite_sequence","rowid":1,"values":["users",3]}
+{"table":"sqlite_sequence","rowid":2,"values":["posts",4]}
+{"index":"users_email_unique","key":["ada@example.com",1]}
+{"index":"users_email_unique","key":["alan@example.com",2]}
+{"index":"users_email_unique","key":["grace@example.com",3]}
+{"table":"posts","rowid":1,"values":[null,1,"Hello World","hello-world","The first post.",120,"2024-01-02 08:00:00","2024-01-02 08:00:00","2024-01-02 08:00:00"]}
+{"table":"posts","rowid":2,"values":[null,1,"Notes on the Engine","notes-on-the-engine","Bernoulli numbers.",42,"2024-01-10 08:00:00","2024-01-10 08:00:00","2024-01-11 08:00:00"]}
+{"table":"posts","rowid":3,"values":[null,2,"Computable Numbers","computable-numbers","On computable numbers\u2026",7,null,"2024-02-02 08:00:00","2024-02-02 08:00:00"]}
+{"table":"posts","rowid":4,"values":[null,3,"Debugging","debugging","A moth in relay 70.",300,"2024-03-02 08:00:00","2024-03-02 08:00:00","2024-03-02 08:00:00"]}
+{"index":"posts_user_id_index","key":[1,1]}
+{"index":"posts_user_id_index","key":[1,2]}
+{"index":"posts_user_id_index","key":[2,3]}
+{"index":"posts_user_id_index","key":[3,4]}

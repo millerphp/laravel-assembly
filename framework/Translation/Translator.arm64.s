@@ -18,11 +18,6 @@
 .equ LOCALE_MAX, 64
 .equ TR_SIZE, 32                    // replacement: pattern ptr/len (after ':'), value ptr/len
 
-BSS _lang_cache, LC_MAX * LC_SIZE, 3
-BSS _lang_state, 16, 3              // cache count, @lang block replacements (ARR* | 0)
-BSS _lang_path, PATH_MAX_LEN, 3
-BSS _lang_key, LOCALE_MAX + 8, 3
-BSS _tr_num, 24, 3                  // trans_choice()'s number
 
 SECTION_CSTRING
 l_en:        .asciz "en"
@@ -36,7 +31,7 @@ l_badjson:   .asciz "Translation file contains an invalid JSON structure"
 // ---------------------------------------------------------------------------
 // void _lang_reset() — per request (from _view_reset); leaf
 FN _lang_reset
-    LA x9, _lang_state
+    TLA x9, T_lang_state
     stp xzr, xzr, [x9]
     ret
 
@@ -71,8 +66,8 @@ FN _lang_table
     mov x19, x0
     mov x20, x1
     cbz x19, 80f
-    LA x21, _lang_cache
-    LDG x22, _lang_state            // cached count
+    TLA x21, T_lang_cache
+    TLDG x22, T_lang_state            // cached count
     mov x23, #0
 1:  cmp x23, x22
     b.hs 10f
@@ -123,7 +118,7 @@ FN _lang_table
 14: add x9, x26, x20
     cmp x9, #PATH_MAX_LEN - 8
     b.hs 30f
-    LA x0, _lang_path
+    TLA x0, T_lang_path
     mov x1, x25
     mov x2, x26
     bl _mem_copy
@@ -135,7 +130,7 @@ FN _lang_table
     LSTR x1, ".json"
     bl _buf_cstr
     strb wzr, [x0]
-    LA x0, _lang_path
+    TLA x0, T_lang_path
     bl _file_read
     cbz x0, 30f
     mov x2, #1
@@ -144,10 +139,10 @@ FN _lang_table
     b.ne 20f
     mov x24, x1
     b 30f
-20: LA x0, _lang_path               // Laravel throws; here: no lines
+20: TLA x0, T_lang_path               // Laravel throws; here: no lines
     bl _str_len
     mov x2, x0
-    LA x1, _lang_path
+    TLA x1, T_lang_path
     LA x0, l_badjson
     bl _cm_report
 30: cmp x22, #LC_MAX
@@ -155,7 +150,7 @@ FN _lang_table
     stp x19, x20, [x21]
     str x24, [x21, #16]
     add x22, x22, #1
-    STG x22, _lang_state, x9
+    TSTG x22, T_lang_state, x9
 31: mov x0, x24
     LEAVE
 80: mov x0, #0
@@ -542,7 +537,7 @@ FN _plural_index
     cbz x19, 80f
     cmp x20, #LOCALE_MAX
     b.hi 80f
-    LA x22, _lang_key               // " <locale> "
+    TLA x22, T_lang_key               // " <locale> "
     mov w9, #32
     strb w9, [x22]
     add x0, x22, #1
@@ -573,6 +568,8 @@ FN _plural_index
     ldr x26, [x21, #16]
     cmp x24, #V_INT
     b.eq 12f
+    cmp x24, #V_FLOAT
+    b.eq 13f
     cmp x24, #V_STR
     b.eq 11f
     cmp x24, #V_HTML
@@ -581,10 +578,18 @@ FN _plural_index
     mov x1, x26
     bl _val_is_numeric
     cbz x0, 20f
-    mov x24, #V_INT
+    mov x24, x0                     // V_INT or V_FLOAT
     mov x25, x1
+    mov x26, #0
+    cmp x24, #V_FLOAT
+    b.eq 13f
 12: cmp x25, #0
     cneg x25, x25, lt
+    tbz x25, #63, 20f               // abs(PHP_INT_MIN) is a float
+    mov x24, #V_FLOAT
+    movz x25, #0x43e0, lsl #48
+    b 20f
+13: and x25, x25, #0x7fffffffffffffff
     // rule 1: $number == 1 ? 0 : 1;  rule 2: ($number == 0 || $number == 1) ? 0 : 1
 20: mov x0, x24
     mov x1, x25
@@ -832,7 +837,7 @@ FN _fn_trans_choice
     mov x21, x0                     // key
     mov x22, x1
     // the number; countables are counted
-    LA x23, _tr_num
+    TLA x23, T_tr_num
     ldp x0, x1, [x19, #SLOT_SIZE]
     ldr x2, [x19, #SLOT_SIZE + 16]
     cmn x0, #1
@@ -1083,7 +1088,7 @@ _tr_echo_str:
 FN _bd_lang
     ENTER
     mov x20, x1
-    LA x9, _dir_tok
+    TLA x9, T_dir_tok
     ldr x19, [x9, #DT_ARGS]
     ldr x21, [x9, #DT_ALEN]
     mov x22, #0                     // block replacements
@@ -1102,7 +1107,7 @@ FN _bd_lang
     bl _fn___
     bl _tr_echo_str
     b 9f
-5:  LA x9, _lang_state
+5:  TLA x9, T_lang_state
     str x22, [x9, #8]
     LA x0, l_lang
     mov x1, #4
@@ -1120,7 +1125,7 @@ FN _bd_endlang
     mov x0, x2
     mov x1, x3
     bl _tr_trim
-    LA x9, _lang_state
+    TLA x9, T_lang_state
     ldr x2, [x9, #8]
     mov x3, #0
     mov x4, #0

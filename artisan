@@ -22,6 +22,8 @@ case "$1" in
     build && exec $RUNNER "./$BIN" serve ;;
   route:list)
     build && exec $RUNNER "./$BIN" route:list ;;
+  tinker|db:sql|db:seed|migrate|migrate:fresh|migrate:rollback|migrate:status)
+    build && exec $RUNNER "./$BIN" "$@" ;;
   down)
     mkdir -p storage/framework && touch storage/framework/down
     printf '\n  \033[37;44m INFO \033[0m Application is now in maintenance mode.\n\n' ;;
@@ -47,6 +49,10 @@ case "$1" in
     printf '  \033[33mUsage:\033[0m ./artisan <command>\n\n'
     printf '  \033[32mserve\033[0m        Serve the application (--port=8000 --host=127.0.0.1)\n'
     printf '  \033[32mroute:list\033[0m   List all registered routes\n'
+    printf '  \033[32mtinker\033[0m       Evaluate an expression: tinker --execute="<expr>"\n'
+    printf '  \033[32mdb:sql\033[0m       Run raw SQL from a file or - (stdin)   \033[90m(not implemented yet)\033[0m\n'
+    printf '  \033[32mmigrate\033[0m      Run the migrations (also :fresh, :rollback, :status)   \033[90m(not implemented yet)\033[0m\n'
+    printf '  \033[32mdb:seed\033[0m      Seed the database   \033[90m(not implemented yet)\033[0m\n'
     printf '  \033[32mdown\033[0m         Put the application into maintenance mode\n'
     printf '  \033[32mup\033[0m           Bring the application out of maintenance mode\n'
     printf '  \033[32mabout\033[0m        Display basic information about your application\n'

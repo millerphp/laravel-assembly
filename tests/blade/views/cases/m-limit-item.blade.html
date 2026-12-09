@@ -1,0 +1,7 @@
+{{-- env: MEMORY_LIMIT=16M --}}
+{{-- Phase M: one allocation above MEMORY_ITEM_MAX (16M) and MEMORY_LIMIT: PHP's fatal error, after the output so far --}}
+<p>before</p>
+{{ strlen(str_repeat('x', 5000000)) }}
+<p>middle</p>
+{{ str_repeat('ab', 20000000) }}
+<p>never</p>

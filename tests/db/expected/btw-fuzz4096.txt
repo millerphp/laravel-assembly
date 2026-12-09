@@ -1,0 +1,25 @@
+6
+19
+7
+13
+--- state
+table t6_68 t6_68 CREATE TABLE t6_68(a, b)
+table t7_16 t7_16 CREATE TABLE t7_16(a, b)
+index i_t6_68_4480 t6_68 CREATE INDEX i_t6_68_4480 ON t6_68(a COLLATE NOCASE)
+index i_t6_68_3914 t6_68 CREATE INDEX i_t6_68_3914 ON t6_68(a DESC)
+index i_t7_16_413 t7_16 CREATE INDEX i_t7_16_413 ON t7_16(a)
+table t12_971 t12_971 CREATE TABLE t12_971(a, b)
+table t13_918 t13_918 CREATE TABLE t13_918(a, b)
+index i_t12_971_7710 t12_971 CREATE INDEX i_t12_971_7710 ON t12_971(a DESC)
+index i_t13_918_3473 t13_918 CREATE INDEX i_t13_918_3473 ON t13_918(a)
+index i_t13_918_8655 t13_918 CREATE INDEX i_t13_918_8655 ON t13_918(a COLLATE NOCASE)
+index i_t13_918_4008 t13_918 CREATE INDEX i_t13_918_4008 ON t13_918(a DESC)
+count t12_971: 6
+count t13_918: 19
+count t6_68: 7
+count t7_16: 13
+dump: 2585638010 415448
+user_version: 203883767
+application_id: 1363628980
+page_size: 4096
+integrity_check: ok

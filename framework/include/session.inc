@@ -3,8 +3,8 @@
 //  target). framework/Session/Store.<arch>.s owns the table; the contract is
 //  framework/View/ENGINE.md, "Sessions, CSRF, validation, auth".
 //
-//  The server handles one request at a time, so the table is plain global
-//  state. Session data must outlive the request, so it never points into the
+//  The table is shared by every server thread (phase T): Store guards it with
+//  a mutex and each request works on its own copy of its record. Session data must outlive the request, so it never points into the
 //  per-request arena: every key and value is copied into the session's own
 //  fixed-size data area (S_DATA), which is its bounded storage pool. A write
 //  that does not fit is refused (the value is simply not stored).

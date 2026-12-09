@@ -1,0 +1,63 @@
+{"changes":0,"last_insert_id":"0"}
+{"changes":0,"last_insert_id":"0"}
+{"changes":0,"last_insert_id":"0"}
+{"changes":0,"last_insert_id":"0"}
+{"changes":0,"last_insert_id":"0"}
+{"changes":2,"last_insert_id":"2"}
+{"changes":2,"last_insert_id":"2"}
+{"error":"SQLSTATE[HY000]: General error: 1 no such table: nosuch"}
+{"error":"SQLSTATE[HY000]: General error: 1 there is already another table or index with this name: ch"}
+{"error":"SQLSTATE[HY000]: General error: 1 object name reserved for internal use: sqlite_x"}
+{"error":"SQLSTATE[HY000]: General error: 1 table sqlite_master may not be altered"}
+{"changes":2,"last_insert_id":"2"}
+{"changes":1,"last_insert_id":"1"}
+{"changes":1,"last_insert_id":"1"}
+[{"name":"s two","seq":1}]
+{"changes":1,"last_insert_id":"1"}
+{"error":"SQLSTATE[HY000]: General error: 1 no such column: \"zz\""}
+{"error":"SQLSTATE[HY000]: General error: 1 error in table u after rename: duplicate column name: bee"}
+{"changes":1,"last_insert_id":"1"}
+{"changes":1,"last_insert_id":"1"}
+{"changes":1,"last_insert_id":"1"}
+{"error":"SQLSTATE[HY000]: General error: 1 Cannot add a UNIQUE column"}
+{"error":"SQLSTATE[HY000]: General error: 1 Cannot add a PRIMARY KEY column"}
+{"error":"SQLSTATE[HY000]: General error: 1 Cannot add a NOT NULL column with default value NULL"}
+{"error":"SQLSTATE[HY000]: General error: 1 duplicate column name: d"}
+{"error":"SQLSTATE[HY000]: General error: 1 Cannot add a column to a view"}
+[{"a":1,"bee":"one","c c":1,"d":"dflt","e":0},{"a":2,"bee":"two","c c":2,"d":"dflt","e":0}]
+{"error":"SQLSTATE[HY000]: General error: 1 error in index ti after drop column: no such column: bee"}
+{"error":"SQLSTATE[HY000]: General error: 1 cannot drop PRIMARY KEY column: \"a\""}
+{"changes":1,"last_insert_id":"1"}
+{"changes":1,"last_insert_id":"1"}
+{"error":"SQLSTATE[HY000]: General error: 1 no such column: \"nosuch\""}
+[{"a":1,"bee":"one","d":"dflt"},{"a":2,"bee":"two","d":"dflt"}]
+{"changes":1,"last_insert_id":"1"}
+{"error":"SQLSTATE[HY000]: General error: 1 cannot drop column \"a\": no other columns exist"}
+{"changes":1,"last_insert_id":"1"}
+{"changes":1,"last_insert_id":"1"}
+{"changes":1,"last_insert_id":"1"}
+{"error":"SQLSTATE[HY000]: General error: 1 error in table k after drop column: no such column: a"}
+[{"a":1,"b":2}]
+{"changes":1,"last_insert_id":"1"}
+{"error":"SQLSTATE[HY000]: General error: 1 no such index: ti"}
+{"error":"SQLSTATE[HY000]: General error: 1 index associated with UNIQUE or PRIMARY KEY constraint cannot be dropped"}
+{"changes":1,"last_insert_id":"1"}
+{"changes":1,"last_insert_id":"1"}
+[]
+{"error":"SQLSTATE[HY000]: General error: 1 no such table: v"}
+{"changes":1,"last_insert_id":"1"}
+[{"type":"table","name":"u","tbl_name":"u","sql":"CREATE TABLE \"u\"(a PRIMARY KEY, bee TEXT, d TEXT DEFAULT 'dflt')"},{"type":"index","name":"sqlite_autoindex_u_1","tbl_name":"u","sql":null},{"type":"table","name":"ch","tbl_name":"ch","sql":"CREATE TABLE ch(x REFERENCES \"u\"(a))"},{"type":"trigger","name":"tr","tbl_name":"u","sql":"CREATE TRIGGER tr AFTER UPDATE OF bee ON \"u\" BEGIN UPDATE \"u\" SET \"c c\" = new.bee; END"},{"type":"table","name":"sqlite_sequence","tbl_name":"sqlite_sequence","sql":"CREATE TABLE sqlite_sequence(name,seq)"},{"type":"table","name":"one","tbl_name":"one","sql":"CREATE TABLE one(a)"},{"type":"table","name":"k","tbl_name":"k","sql":"CREATE TABLE k(a, b, UNIQUE(a))"},{"type":"index","name":"sqlite_autoindex_k_1","tbl_name":"k","sql":null}]
+--- state
+PRAGMA foreign_keys=OFF;
+BEGIN TRANSACTION;
+CREATE TABLE IF NOT EXISTS "u"(a PRIMARY KEY, bee TEXT, d TEXT DEFAULT 'dflt');
+INSERT INTO u VALUES(1,'one','dflt');
+INSERT INTO u VALUES(2,'two','dflt');
+CREATE TABLE ch(x REFERENCES "u"(a));
+CREATE TABLE one(a);
+CREATE TABLE k(a, b, UNIQUE(a));
+INSERT INTO k VALUES(1,2);
+CREATE TRIGGER tr AFTER UPDATE OF bee ON "u" BEGIN UPDATE "u" SET "c c" = new.bee; END;
+COMMIT;
+0
+ok

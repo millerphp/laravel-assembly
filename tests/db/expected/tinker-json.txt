@@ -1,0 +1,5 @@
+{"a":1,"b":[1,2,{"c":null}]}
+"{\"url\":\"https:\\\/\\\/laravel.com\\\/docs\",\"n\":5}"
+[1,"two",true]
+"\u00e9t\u00e9"
+{"nested":{"deep":{"deeper":"value"}}}

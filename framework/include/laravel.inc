@@ -13,6 +13,7 @@
 .include "os.inc"
 .include "arch.inc"
 .include "view.inc"
+.include "thread.inc"
 
 // ---------------------------------------------------------------------------
 //  Routing  —  routes/web.s uses these like Laravel's Route facade:

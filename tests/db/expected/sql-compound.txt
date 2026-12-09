@@ -1,0 +1,35 @@
+[{"1":1},{"1":2}]
+[{"x":2},{"x":1},{"x":2}]
+[{"role":"Software"},{"role":"admin"},{"role":"editor"},{"role":"essay"},{"role":"guest"},{"role":"hardware"},{"role":"history"},{"role":"math"},{"role":"member"},{"role":"unused"}]
+[{"role":"admin"},{"role":"admin"},{"role":"editor"},{"role":"editor"},{"role":"guest"},{"role":"member"},{"role":"member"},{"role":"member"},{"role":"member"},{"role":"member"},{"role":"math"},{"role":"history"},{"role":"Software"},{"role":"hardware"},{"role":"essay"},{"role":"unused"}]
+[{"role":"admin"}]
+[{"role":"admin"},{"role":"editor"},{"role":"guest"}]
+[{"id":1,"name":"Ada Lovelace"},{"id":1,"name":"Hello World"},{"id":2,"name":"Alan Turing"},{"id":2,"name":"Notes on the Engine"},{"id":3,"name":"Grace Hopper"}]
+[{"id":2,"name":"Notes on the Engine"},{"id":1,"name":"Hello World"},{"id":3,"name":"Grace Hopper"}]
+[{"id":1,"n":"Ada Lovelace"},{"id":2,"n":"Alan Turing"},{"id":1,"n":"Hello World"},{"id":2,"n":"Notes on the Engine"}]
+[{"name":"Barbara Liskov"},{"name":"Donald Knuth"},{"name":"Edsger Dijkstra"},{"name":"essay"},{"name":"Grace Hopper"}]
+[{"name":"essay"},{"name":"hardware"},{"name":"history"},{"name":"MATH"},{"name":"Software"},{"name":"unused"}]
+[{"'MATH'":"essay"},{"'MATH'":"hardware"},{"'MATH'":"history"},{"'MATH'":"math"},{"'MATH'":"Software"},{"'MATH'":"unused"}]
+[{"name":"math"}]
+{"error":"SQLSTATE[HY000]: General error: 1 SELECTs to the left and right of UNION do not have the same number of result columns"}
+{"error":"SQLSTATE[HY000]: General error: 1 1st ORDER BY term out of range - should be between 1 and 1"}
+{"error":"SQLSTATE[HY000]: General error: 1 1st ORDER BY term does not match any column in the result set"}
+[{"1":1}]
+[{"NULL":null},{"NULL":1},{"NULL":1.5},{"NULL":"a"},{"NULL":"\u0000"}]
+[]
+[]
+[{"column1":1,"column2":"a"},{"column1":2,"column2":"b"},{"column1":3,"column2":null}]
+[{"column1":1},{"column1":2},{"column1":3}]
+[{"column1":1,"column2":2},{"column1":3,"column2":4}]
+[{"column1":5,"column2":"x"}]
+{"error":"SQLSTATE[HY000]: General error: 1 all VALUES must have the same number of terms"}
+[{"max(x)":7}]
+[{"count(*)":4}]
+[{"a":2},{"a":1}]
+[{"x":1},{"x":2}]
+[{"id":3},{"id":4}]
+[{"1":2}]
+[{"role":"admin","count(*)":2},{"role":"editor","count(*)":2},{"role":"guest","count(*)":1},{"role":"member","count(*)":5},{"role":"total","count(*)":10}]
+[{"role":"admin"},{"role":"admin"},{"role":"editor"},{"role":"editor"},{"role":"guest"},{"role":"guest"},{"role":"member"},{"role":"member"}]
+{"error":"SQLSTATE[HY000]: General error: 1 ORDER BY clause should come after UNION not before"}
+{"error":"SQLSTATE[HY000]: General error: 1 LIMIT clause should come after UNION not before"}

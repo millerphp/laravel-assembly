@@ -9,15 +9,11 @@
 
 SECTION_DATA
 .p2align 3
-.globl _route_params, _route_param_count, _current_route
-_route_param_count: .quad 0
-_current_route:     .quad 0
 // each param: name ptr, name len, value ptr, value len
-_route_params:      .space MAX_PARAMS * 32
 
 // bool _route_match_uri(pattern_cstr, path, len) — fills _route_params
 FN _route_match_uri
-    LA x9, _route_params
+    TLA x9, T_route_params
     mov x10, #0                     // param count
     mov x3, x0                      // pattern cursor
     mov x4, x1                      // path cursor
@@ -65,7 +61,7 @@ FN _route_match_uri
     b 1b
 8:  cmp x4, x5
     b.ne 9f
-    STG x10, _route_param_count, x11
+    TSTG x10, T_route_param_count, x11
     mov x0, #1
     ret
 9:  mov x0, #0
@@ -81,15 +77,15 @@ FN _router_match
 1:  ldr x0, [x19]
     cbz x0, 8f
     ldr x0, [x19, #8]
-    LDG x1, _req_path
-    LDG x2, _req_path_len
+    TLDG x1, T_req_path
+    TLDG x2, T_req_path_len
     bl _route_match_uri
     cbz x0, 5f
     ldr x0, [x19]
     bl _request_method_is
     cbnz x0, 7f
     // GET routes also answer HEAD
-    LDG x9, _req_is_head
+    TLDG x9, T_req_is_head
     cbz x9, 4f
     ldr x0, [x19]
     LSTR x1, "GET"
@@ -98,9 +94,9 @@ FN _router_match
 4:  mov x20, #1
 5:  add x19, x19, #ROUTE_SIZE
     b 1b
-7:  STG x19, _current_route, x9
-    LA x21, _route_params           // decode captured values
-    LDG x22, _route_param_count
+7:  TSTG x19, T_current_route, x9
+    TLA x21, T_route_params           // decode captured values
+    TLDG x22, T_route_param_count
 71: cbz x22, 72f
     ldp x0, x1, [x21, #16]
     bl _url_decode_path
@@ -131,8 +127,8 @@ FN _str_cmp_eq
 FN _route_param
     ENTER
     mov x19, x0
-    LA x20, _route_params
-    LDG x21, _route_param_count
+    TLA x20, T_route_params
+    TLDG x21, T_route_param_count
 1:  cbz x21, 8f
     ldp x0, x1, [x20]
     mov x2, x19
@@ -152,7 +148,7 @@ FN _route_param
 FN _router_dispatch
     ENTER
     ldr x19, [x0, #16]
-    LA x9, _route_params
+    TLA x9, T_route_params
     ldp x0, x1, [x9, #16]
     ldp x2, x3, [x9, #48]
     ldp x4, x5, [x9, #80]

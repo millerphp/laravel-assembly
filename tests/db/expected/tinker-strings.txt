@@ -1,0 +1,15 @@
+"Hello, World"
+"LARAVEL"
+"Hello Assembly World"
+"ababab"
+"007"
+"semb"
+"bonono"
+6
+"tab\there"
+"a\/b \"quoted\" \\ back"
+"00042|x"
+"padded"
+"desserts"
+null
+true
