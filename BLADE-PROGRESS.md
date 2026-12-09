@@ -1,7 +1,9 @@
 # Blade replica — progress & handoff
 
-Phase 6 (the last) done on arm64 (2026-12-09); the x86-64 ports of Phases 5 and 6 are next. The user
-does all commits.
+**All phases (0–6) complete on both arches** (2026-12-09). The user does all commits.
+
+Final verification: Blade fixtures 33/33 on arm64 (qemu) and x86-64; smoke 72/72 on both;
+`tests/diff.sh` arm64 vs x86_64 86/86 identical; darwin-arm64: all 40 sources assemble, ld64.lld link OK.
 
 Plan: `/home/ccmiller/.claude/plans/reactive-dancing-rose.md` (phases 0–6).
 Engine internals / contract between files: `framework/View/ENGINE.md`.
@@ -15,36 +17,23 @@ Engine internals / contract between files: `framework/View/ENGINE.md`.
 | 2 | control flow, `$loop`, `@class`/`@style`/`@checked`…, `@once`, `@json`, `@env` | done | done |
 | 3 | sections, stacks, include variants, `@each`, `@fragment` | done | done |
 | 4 | components: tags, slots, `@props`/`@aware`, `$attributes`, asm class components | done (25/25) | done (25/25, diff.sh 78/78 identical) |
-| 5 | random bytes, cookies, sessions, CSRF/419, method spoofing, validator, `$errors`/`old()`, auth demo, guestbook PRG | done (31/31 fixtures + p6-lang pending, smoke 61/61, darwin assemble+link) | **to port** (build is broken until then) |
-| 6 | `lang/*.json`, `__()`/`trans()`/`trans_choice()`/`@lang`/`@choice`/`app()`, `json_decode`, `/blade` showcase, docs rewrite | done (33/33 fixtures, smoke 72/72, darwin assemble+link) | **to port** (snapshot-to-live diff below) |
+| 5 | random bytes, cookies, sessions, CSRF/419, method spoofing, validator, `$errors`/`old()`, auth demo, guestbook PRG | done | done (diff.sh 85/85 identical at end of P5) |
+| 6 | `lang/*.json`, `__()`/`trans()`/`trans_choice()`/`@lang`/`@choice`/`app()`, `json_decode`, `/blade` showcase, docs rewrite | done (33/33, smoke 72/72) | done (33/33, smoke 72/72, diff.sh 86/86 identical) |
 
-## Resume checklist
+## Re-verify
 
-1. **Phase 4 is complete on both arches** (verified 2026-12-08: x86 25/25 fixtures, smoke 27/27,
-   `ARM_RUNNER=<qemu-aarch64-static> tests/diff.sh` → 78/78 identical). Quick re-check on resume:
-   ```sh
-   make OS=linux ARCH=x86_64 && OS=linux ARCH=x86_64 tests/blade/run.sh && tests/smoke.sh bin/laravel-linux-x86_64
-   ARM_RUNNER=$TC/usr/bin/qemu-aarch64-static tests/diff.sh   # note: ARM_RUNNER, not RUNNER
-   ```
-2. **Phase 5 x86-64 port.** arm64 is complete; the x86 build currently fails to link because the shared
-   tables (`directives.s`, `functions.s`, `routes/web.s`) and `Helpers`' method table name the new
-   handlers. Port, from `.wip/snap-p4/` → the Phase 5 arm files:
-   - new files: `framework/Session/Store`, `framework/View/Session`, `framework/Auth/Guard`,
-     `framework/Validation/Validator`, `app/Http/Controllers/AuthController`;
-   - modified: `Platform/Linux` (`_random_bytes`, getrandom = syscall 318), `Http/Request`
-     (`_request_header`, `_request_cookie`, `_request_spoof_method`), `Http/Response`
-     (`_response_header`, `_response_cookie`, `LOCATION_MAX`), `Foundation/Kernel`, `Routing/Router`,
-     `View/Blade` (`_if_tail` → `_bd_else_auth`), `View/Helpers` (method rows), `Models/GuestbookEntry`
-     (`GB_OFF_*` offsets — the slot layout changed in `schema.inc`), `Controllers/Guestbook`, `Controllers/Page`.
-   Then `run.sh` + `smoke.sh` + `ARM_RUNNER=… tests/diff.sh` on both arches.
-3. **Phase 6 x86-64 port** (after Phase 5's). Diff `.wip/snap-p5/` → the live arm files:
-   - new files: `framework/Translation/Translator`, `framework/Support/Json` (port whole);
-   - modified: `View/Blade` (`_view_reset` ends in a tail call `b _lang_reset` instead of `ret`),
-     `View/Helpers` (7 `h_methods` rows for `OBJ_APP`/`OBJ_TRANSLATOR` + 4 name strings),
-     `Controllers/PageController` (`_PageController_blade`, `_PageController_bladeForm` + rules data);
-   - shared, already done: `view.inc` (`OBJ_APP` 8, `OBJ_TRANSLATOR` 9), `functions.s`, `directives.s`,
-     `routes/web.s`, `Translation/plurals.s`.
-4. Final pass: `make test`, `ARM_RUNNER=… tests/diff.sh`, darwin assemble/link check.
+```sh
+TC=~/.cache/laravel-assembly-tc
+PATH=$TC/usr/bin:$PATH make OS=linux ARCH=arm64 && make OS=linux ARCH=x86_64
+OS=linux ARCH=arm64 RUNNER=$TC/usr/bin/qemu-aarch64-static tests/blade/run.sh
+OS=linux ARCH=x86_64 tests/blade/run.sh
+RUNNER=$TC/usr/bin/qemu-aarch64-static tests/smoke.sh bin/laravel-linux-arm64
+tests/smoke.sh bin/laravel-linux-x86_64
+ARM_RUNNER=$TC/usr/bin/qemu-aarch64-static tests/diff.sh     # ARM_RUNNER, not RUNNER
+```
+
+`.wip/` (git-ignored) holds per-phase arm snapshots used for the ports and the superseded Phase 5
+draft; it can be deleted.
 
 ## How to build & test (x86 Fedora box)
 
