@@ -25,12 +25,16 @@
 ├── framework/                  "Illuminate", in assembly
 │   ├── include/
 │   │   ├── laravel.inc         shared macros: Route_get, ROUTES_BEGIN, COLL_*
+│   │   ├── thread.inc          the per-thread context: TVAR, TLDG, TSTG, TLA
+│   │   ├── mem.inc, sql.inc, sqlite.inc   memory and SQLite layouts
 │   │   ├── arch/arm64/         arch.inc: FN, ENTER, LA, LSTR, VIEW for AArch64
 │   │   ├── arch/x86_64/        arch.inc: the same macros for x86-64
 │   │   ├── os/darwin/          os.inc: Mach-O sections, BSD socket constants
 │   │   └── os/linux/           os.inc: ELF sections, Linux socket constants
 │   ├── Platform/               Darwin.arm64.s, Linux.arm64.s, Linux.x86_64.s
-│   ├── Foundation/Kernel.*.s   main(), the server loop, HTTP kernel, request log
+│   ├── Foundation/             Kernel (boot, HTTP kernel, request log), Threads (the server's
+│   │                           thread pool), Console (tinker, db:sql, db:dump, ...)
+│   ├── Database/Sqlite/        a native SQLite: pager, b-trees, journal, SQL engine
 │   ├── Http/                   Request, Response, Middleware
 │   ├── Routing/Router.*.s
 │   ├── View/                   Blade, Expression, Helpers, Components, Session
@@ -38,7 +42,8 @@
 │   ├── Validation/Validator.*.s
 │   ├── Auth/Guard.*.s
 │   ├── Translation/            Translator, plural rules
-│   └── Support/                Str, Memory, Env, Value, Json
+│   └── Support/                Str, Env, Value, Json, Float, Libm (PHP-exact floats),
+│                               Memory, Chunks, Heap (memory manager), Sync (mutexes)
 ├── lang/                       en.json, fr.json (translations)
 ├── public/                     css/, js/, favicon.svg, robots.txt
 ├── resources/views/            *.blade.html
@@ -46,6 +51,8 @@
 ├── storage/framework/          the maintenance-mode flag lives here
 ├── tests/smoke.sh              HTTP smoke tests (./artisan test)
 ├── tests/blade/                Blade conformance tests against real Blade
+├── tests/db/                   SQLite conformance tests against PDO and the sqlite3 CLI
+├── tests/threads.sh            concurrency stress test and benchmark
 ├── build/&lt;os&gt;-&lt;arch&gt;/       object files (generated)
 ├── bin/laravel-&lt;os&gt;-&lt;arch&gt;  the application binary (generated)
 ├── .env
@@ -58,7 +65,7 @@
 <p>Your code goes here. Controllers are <code>.s</code> files in <code>app/Http/Controllers</code>, models are in <code>app/Models</code>, and <code>AppServiceProvider</code> in <code>app/Providers</code> runs once at boot. The Makefile finds every shared <code>.s</code> file and every <code>.&lt;arch&gt;.s</code> file for the CPU being built under <code>app</code>, <code>database</code>, <code>routes</code> and <code>framework</code>, so a new file is built automatically. If you only care about one CPU, you only need to write that one file. The other build will fail to link until its file exists.</p>
 
 <h3>The Database Directory</h3>
-<p>There is no database server. The tables are assembled straight into the binary as data: <code>database/tables/posts.s</code> holds the blog posts, and <code>guestbook_entries.s</code> holds the guestbook's storage and seed rows. They contain no instructions, so one copy serves every architecture.</p>
+<p>There is no database server. The SQLite engine lives in <code>framework/Database/Sqlite</code>, but the demo doesn't use it yet: its tables are still assembled straight into the binary as data: <code>database/tables/posts.s</code> holds the blog posts, and <code>guestbook_entries.s</code> holds the guestbook's storage and seed rows. They contain no instructions, so one copy serves every architecture.</p>
 
 <h3>The Framework Directory</h3>
 <p>The framework itself. You can read all of it in an afternoon, and we encourage you to. Every file opens with a comment naming the Laravel class it stands in for.</p>

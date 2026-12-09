@@ -97,15 +97,30 @@ FN _greet
 
 <pre><code class="language-asm">    LA  x0, _Post_table             // x0 = &amp;_Post_table
     LDG x1, _requests_served        // x1 = $requests_served
-    STG x1, _requests_served, x9    // $requests_served = x1 (x9 is clobbered)
+    STG x1, _some_global, x9        // $some_global = x1 (x9 is clobbered)
     LSTR x2, "hello"                // x2 = "hello" (stored in __cstring)</code></pre>
+
+<h3 id="threads">Globals and Threads</h3>
+
+<p>The server runs many threads at once (see <a href="/docs/lifecycle#threads">Threads</a>), so a global is shared by all of them. That's fine for data that never changes after boot, like routes or a table assembled into the binary. Anything that changes while serving needs one of these:</p>
+
+<ul>
+    <li><strong>Per-request state</strong> goes in the thread's context block. Declare it with <code>TVAR</code> in <code>framework/include/thread.inc</code> and use <code>TLDG</code>, <code>TSTG</code> and <code>TLA</code> with its <code>T_</code> offset, the same way as <code>LDG</code>/<code>STG</code>/<code>LA</code>. The request and response variables are already there.</li>
+    <li><strong>Shared counters</strong>: <code>_atomic_add(addr, delta)</code> adds atomically and returns the new value.</li>
+    <li><strong>Shared data</strong>: wrap every read and write in <code>_mutex_lock(m)</code> / <code>_mutex_unlock(m)</code>, where <code>m</code> is an 8-byte zeroed quad. Don't allocate (<code>_arena_alloc</code>) while you hold a lock: if the request runs out of memory, it ends without unlocking.</li>
+</ul>
+
+<pre><code class="language-asm">    LA x0, _requests_served
+    mov x1, #1
+    bl _atomic_add                  // $requests_served++ from any thread
+    TLDG x0, T_req_path             // this thread's request path</code></pre>
 
 <h2 id="memory">Memory</h2>
 
 <ul>
-    <li>Need scratch memory for this request? Call <code>_arena_alloc(size)</code>. It returns a pointer, or 0 if the arena is full. It's freed for you when the request ends.</li>
+    <li>Need scratch memory for this request? Call <code>_arena_alloc(size)</code>. It returns a 16-byte-aligned pointer, and the memory is freed for you when the request ends. If the request would pass <code>MEMORY_REQUEST_LIMIT</code> (PHP's <code>memory_limit</code>), it ends with PHP's "Allowed memory size" fatal error and a 500 page instead, so you don't check for 0 while serving.</li>
     <li>Need to copy a slice? Use <code>_arena_dup(ptr, len)</code>. It returns a NUL-terminated copy.</li>
-    <li>Need data that survives across requests? Declare static storage with <code>.zerofill</code> or <code>.space</code> and copy into it yourself.</li>
+    <li>Need data that survives across requests? Declare static storage with the <code>BSS</code> macro (or <code>.space</code>) and copy into it yourself, under a mutex, since every thread shares it (see <a href="/docs/models#writable-models">Writable Models</a>).</li>
 </ul>
 
 <h2>Debugging</h2>

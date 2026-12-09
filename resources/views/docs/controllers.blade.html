@@ -38,7 +38,7 @@ FN _UserController_show
 
 <h3>Controllers Don't Return Responses</h3>
 
-<p>In Laravel an action returns a response. Here it <strong>writes</strong> one. The response is global state that starts each request as <code>200 text/html</code> with an empty body, and your action changes it:</p>
+<p>In Laravel an action returns a response. Here it <strong>writes</strong> one. The response is per-thread state (every server thread has its own) that starts each request as <code>200 text/html</code> with an empty body, and your action changes it:</p>
 
 <ul>
     <li><code>VIEW "name"</code> renders a template into the body</li>

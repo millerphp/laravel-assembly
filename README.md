@@ -18,7 +18,7 @@ a live Blade showcase at `/blade`. It uses no PHP, no C and no `malloc`.
 ./artisan test             # build, then run tests/smoke.sh against the binary
 bin/laravel-<os>-<arch> view:render welcome   # render one view to stdout (no server)
 ./artisan tinker --execute="array_sum([1, 2, 3])"   # evaluate one expression, print its JSON
-DB_DATABASE=app.sqlite ./artisan db:sql file.sql   # run SQL on a real .sqlite file (native engine)
+DB_DATABASE=app.sqlite ./artisan db:sql file.sql   # run SQL on an existing .sqlite file (native engine)
 ./artisan db:dump [--all] [--check] file.sqlite       # print a database's schema and rows
 ./artisan migrate[:fresh|:rollback|:status] | db:seed # stubs until phase D7
 ```

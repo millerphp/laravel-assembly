@@ -69,7 +69,7 @@ FN _kernel_main
     call _console_command                   # (framework/Foundation/Console.x86_64.s)
     test rax, rax
     jns Lexit
-2:  LSTR rdi, "\n  Laravel/Assembly Framework (x86_64)\n\n  Usage: laravel [serve|route:list|view:render <view>]\n         laravel tinker --execute=<expr> | db:sql <file|->\n         laravel migrate[:fresh|:rollback|:status] | db:seed\n\n"
+2:  LSTR rdi, "\n  Laravel/Assembly Framework (x86_64)\n\n  Usage: laravel [serve|route:list|view:render <view>]\n         laravel tinker --execute=<expr> | db:sql <file|-> | db:dump <file>\n         laravel migrate[:fresh|:rollback|:status] | db:seed\n\n"
     call _print_cstr
     mov eax, 1
     jmp Lexit

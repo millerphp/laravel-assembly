@@ -63,7 +63,7 @@ FN _kernel_main
     mov x1, x20
     bl _console_command             // (framework/Foundation/Console.arm64.s)
     tbz x0, #63, Lexit
-2:  LSTR x0, "\n  Laravel/Assembly Framework (arm64)\n\n  Usage: laravel [serve|route:list|view:render <view>]\n         laravel tinker --execute=<expr> | db:sql <file|->\n         laravel migrate[:fresh|:rollback|:status] | db:seed\n\n"
+2:  LSTR x0, "\n  Laravel/Assembly Framework (arm64)\n\n  Usage: laravel [serve|route:list|view:render <view>]\n         laravel tinker --execute=<expr> | db:sql <file|-> | db:dump <file>\n         laravel migrate[:fresh|:rollback|:status] | db:seed\n\n"
     bl _print_cstr
     mov x0, #1
     b Lexit

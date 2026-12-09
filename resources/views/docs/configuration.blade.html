@@ -36,6 +36,17 @@ APP_PORT=8000</code></pre>
         <tr><td><code>APP_LOCALE</code></td><td><code>en</code></td><td>The locale for <a href="/docs/blade#localization">translations</a>: <code>__()</code> reads <code>lang/&lt;locale&gt;.json</code>.</td></tr>
         <tr><td><code>APP_FALLBACK_LOCALE</code></td><td>none</td><td>The locale whose lines and plural rules <code>trans_choice()</code> uses when the current locale has no translation for a key. (Laravel's skeleton defaults this to <code>en</code>.)</td></tr>
         <tr><td><code>LANG_PATH</code></td><td><code>lang</code></td><td>The directory holding the translation files.</td></tr>
+        <tr><td><code>MEMORY_REQUEST_LIMIT</code></td><td><code>128M</code></td><td>One request's memory, like PHP's <code>memory_limit</code> (<code>-1</code> = unlimited). Past it, that request ends with <code>Allowed memory size of N bytes exhausted</code> and a 500 page; other threads carry on.</td></tr>
+        <tr><td><code>MEMORY_LIMIT</code></td><td><code>512M</code></td><td>Memory for the whole process, shared by every thread (<code>-1</code> = unlimited).</td></tr>
+        <tr><td><code>MEMORY_ITEM_MAX</code></td><td><code>16M</code></td><td>The largest single allocation: one string, blob or buffer.</td></tr>
+        <tr><td><code>DB_CACHE_SIZE</code></td><td><code>-2000</code></td><td>The SQLite page cache per connection, as <code>PRAGMA cache_size</code> (negative = KiB, positive = pages).</td></tr>
+        <tr><td><code>MEMORY_DEBUG</code></td><td>off</td><td><code>1</code> prints memory statistics to stderr after each request or command.</td></tr>
+        <tr><td><code>TARGET_THREADS</code></td><td>CPU count</td><td>Server threads started at boot.</td></tr>
+        <tr><td><code>MAX_THREADS</code></td><td>4 × target</td><td>When every thread is busy and connections wait, the pool grows up to this.</td></tr>
+        <tr><td><code>MIN_THREADS</code></td><td><code>1</code></td><td>The pool never shrinks below this.</td></tr>
+        <tr><td><code>THREAD_IDLE_TIMEOUT</code></td><td><code>30</code></td><td>Seconds (or <code>500ms</code>) an extra thread may idle before it exits; after ten times that, the pool shrinks to <code>MIN_THREADS</code>.</td></tr>
+        <tr><td><code>THREADS</code></td><td>none</td><td>Shorthand for <code>MIN = TARGET = MAX</code>. <code>THREADS=1</code> serves on a single thread.</td></tr>
+        <tr><td><code>THREAD_DEBUG</code></td><td>off</td><td><code>1</code> logs thread starts and exits to stderr.</td></tr>
         <tr><td><code>VIEW_PATH</code></td><td><code>resources/views</code></td><td>The view directory. The Blade conformance tests point it at <code>tests/blade/views</code>.</td></tr>
     </tbody>
 </table>
@@ -61,7 +72,7 @@ APP_PORT=8000</code></pre>
 
 <div class="callout note">
     <strong>Note</strong>
-    <p>Values returned by <code>_env</code> point into a static buffer that lives as long as the process, so you can keep them across requests. Most other strings you get during a request live in the request arena and are gone once the response is sent. See <a href="/docs/assembly#memory">Memory</a>.</p>
+    <p>Values returned by <code>_env</code> point into a buffer that is read once at boot and lives as long as the process, so you can keep them across requests. Most other strings you get during a request live in the request arena and are gone once the response is sent. See <a href="/docs/assembly#memory">Memory</a>.</p>
 </div>
 
 <h2>Compile-Time Limits</h2>
@@ -71,14 +82,12 @@ APP_PORT=8000</code></pre>
 <table>
     <thead><tr><th>Constant</th><th>Value</th><th>File</th></tr></thead>
     <tbody>
-        <tr><td><code>ARENA_SIZE</code></td><td>8 MiB</td><td><code>Support/Memory.arm64.s</code>, per-request scratch memory</td></tr>
-        <tr><td><code>REQ_CAP</code></td><td>64 KiB</td><td><code>Http/Request.arm64.s</code>, max request size (headers + body)</td></tr>
-        <tr><td><code>RES_CAP</code></td><td>2 MiB</td><td><code>Http/Response.arm64.s</code>, max response body</td></tr>
+        <tr><td><code>REQ_HDR_MAX</code></td><td>64 KiB</td><td><code>Http/Request.arm64.s</code>, request line + headers (the body and the response grow up to the memory limits)</td></tr>
         <tr><td><code>MAX_PARAMS</code></td><td>4</td><td><code>Routing/Router.arm64.s</code>, route parameters per route</td></tr>
         <tr><td><code>MAX_VARS</code></td><td>2048</td><td><code>include/view.inc</code>, live view variables (all scopes)</td></tr>
         <tr><td><code>MAX_FILES</code></td><td>128</td><td><code>View/Blade.arm64.s</code>, distinct view files per render</td></tr>
         <tr><td><code>MAX_ITER</code></td><td>1,000,000</td><td><code>View/Blade.arm64.s</code>, iterations of one Blade loop (a runaway-loop guard)</td></tr>
-        <tr><td><code>_recv_timeout</code></td><td>5 s</td><td><code>Foundation/Kernel.arm64.s</code>, socket read timeout</td></tr>
+        <tr><td><code>thr_rcvto</code></td><td>5 s</td><td><code>Foundation/Threads.arm64.s</code>, a connection's read timeout</td></tr>
     </tbody>
 </table>
 

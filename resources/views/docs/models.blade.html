@@ -8,7 +8,7 @@
 
 <h2>Introduction</h2>
 
-<p>Laravel/Assembly has no database driver. That would mean writing the SQLite C API's job in assembly, or a MySQL wire-protocol client, and neither is in scope. Instead, a model is a <strong>table in memory</strong>: rows of C-string fields with a small header that Blade knows how to read.</p>
+<p>Laravel/Assembly has its own SQLite, written in assembly: <code>framework/Database/Sqlite</code> reads and writes real <code>.sqlite</code> files, and you can already run SQL against one with <code>DB_DATABASE=app.sqlite ./artisan db:sql file.sql</code> (the file must exist; <code>touch</code> makes an empty one). <code>DB::</code>, the query builder, migrations and Eloquent are being built on top of it. Until they land, a model is a <strong>table in memory</strong>: rows of C-string fields with a small header that Blade knows how to read.</p>
 
 <h2>The Collection Format</h2>
 
@@ -98,18 +98,14 @@ FN _Post_where_slug
 
 <h2 id="writable-models">Writable Models</h2>
 
-<p><code>GuestbookEntry</code> shows how to accept writes. It uses the same collection header, but the rows and the string data live in <code>.zerofill</code> storage that persists across requests:</p>
+<p><code>GuestbookEntry</code> shows how to accept writes. It uses the same collection header, but the rows and the string data live in static storage that persists across requests. The data is in <code>database/tables/guestbook_entries.s</code>, and the mutex in the model:</p>
 
-<pre><code class="language-asm">.equ MAX_ENTRIES, 50
-.equ SLOT, 512
+<pre><code class="language-asm">BSS _gb_slots, GB_MAX_ENTRIES*GB_SLOT, 4         // string storage (50 × 512 bytes)
+BSS _gb_rows_dyn, GB_MAX_ENTRIES*GB_NFIELDS*8, 4 // row pointers
 
-.zerofill __DATA,__bss,_gb_slots,MAX_ENTRIES*SLOT,4         // string storage
-.zerofill __DATA,__bss,_gb_rows_dyn,MAX_ENTRIES*3*8,4       // row pointers
+_gb_mutex: .quad 0                               // guards both: every thread shares them</code></pre>
 
-_GuestbookEntry_table:
-    .quad 2, 3, _gb_fields, _gb_rows_dyn</code></pre>
-
-<p><code>_GuestbookEntry_create(name_ptr, name_len, msg_ptr, msg_len)</code> does three things:</p>
+<p><code>_GuestbookEntry_create(name_ptr, name_len, msg_ptr, msg_len)</code> takes <code>_gb_mutex</code>, then does three things:</p>
 
 <ol>
     <li>It <strong>copies</strong> the strings into a 512-byte slot. The input slices point into the request arena, which is reset by the next request. Keeping the pointers directly is the assembly version of a use-after-free.</li>
@@ -119,9 +115,11 @@ _GuestbookEntry_table:
 
 <p>Slots are reused in a ring: entry <em>n</em> uses slot <code>n % 50</code>. The entry that gets dropped is always the one whose slot is about to be overwritten.</p>
 
+<p>Reading takes the lock too. <code>_GuestbookEntry_all</code> reserves space in the request arena <em>before</em> locking, then copies the rows into it under the lock. The page renders from that snapshot, so another thread's write can't change it mid-render, and an out-of-memory error can never end the request while it still holds the lock.</p>
+
 <div class="callout note">
     <strong>Note</strong>
-    <p>Storage is in memory, so restarting the server resets the guestbook. To keep data, write a model that appends to a file with <code>open</code>/<code>write</code> and loads it in <code>AppServiceProvider_boot</code>. Consider that your homework.</p>
+    <p>Storage is in memory, so restarting the server resets the guestbook. That changes when the demo's models move onto the SQLite engine.</p>
 </div>
 
 <h2>Seeding</h2>

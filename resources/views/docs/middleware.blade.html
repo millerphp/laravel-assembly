@@ -61,8 +61,8 @@ _app_middleware:
 
 <p>To limit middleware to some routes, check the path yourself at the top of the function:</p>
 
-<pre><code class="language-asm">    LDG x0, _req_path
-    LDG x1, _req_path_len
+<pre><code class="language-asm">    TLDG x0, T_req_path              // per-thread: see Requests
+    TLDG x1, T_req_path_len
     LSTR x2, "/admin"
     bl _slice_starts_cstr
     cbz x0, Lpass                   // not an /admin URL: let it through</code></pre>
@@ -77,7 +77,7 @@ _app_middleware:
 
 <div class="callout note">
     <strong>Note</strong>
-    <p>Middleware runs only <em>before</em> the controller. There is no "after" middleware, but because the response is plain global state (<code>_res_status</code>, the body buffer), the kernel is the natural place to add a hook if you need one.</p>
+    <p>Middleware runs only <em>before</em> the controller. There is no "after" middleware, but because the response is plain per-thread state (<code>T_res_status</code>, the body buffer), the kernel is the natural place to add a hook if you need one.</p>
 </div>
 
 <nav class="docs-pager"><a href="/docs/routing">← Routing</a><a href="/docs/controllers">Controllers →</a></nav>

@@ -12,34 +12,54 @@
 
 <h2>Lifecycle Overview</h2>
 
-<h3>First Steps: <code>_main</code></h3>
+<h3>First Steps: <code>_kernel_main</code></h3>
 
-<p>Laravel's entry point is <code>public/index.php</code>. Ours is <code>_main</code> in <code>framework/Foundation/Kernel.arm64.s</code>. It runs once:</p>
+<p>Laravel's entry point is <code>public/index.php</code>. Ours is <code>_kernel_main</code> in <code>framework/Foundation/Kernel.arm64.s</code>. The platform layer calls it after it has set up the main thread's context (see <a href="#threads">Threads</a>). It runs once:</p>
 
 <ol>
-    <li><code>_env_load</code> reads <code>.env</code> into a static buffer.</li>
+    <li><code>_env_load</code> reads <code>.env</code>, and <code>_mem_boot</code> applies the memory settings (<code>MEMORY_LIMIT</code>, <code>MEMORY_REQUEST_LIMIT</code>, ...) and reserves the address space.</li>
     <li><code>_AppServiceProvider_boot</code> runs your boot code. The demo uses it to seed the guestbook.</li>
-    <li>It records <code>_boot_time</code>, then checks <code>argv[1]</code>: <code>route:list</code> prints routes and exits, and <code>serve</code> (or nothing) starts the server.</li>
-    <li>It ignores <code>SIGPIPE</code>, then calls <code>socket</code>, <code>setsockopt(SO_REUSEADDR)</code>, <code>bind</code> and <code>listen</code>, and prints the banner.</li>
+    <li>It records <code>_boot_time</code>, then checks <code>argv[1]</code>: <code>route:list</code> and <code>view:render</code> do their job and exit, other commands go to the console (<code>tinker</code>, <code>db:sql</code>, ...), and <code>serve</code> (or nothing) starts the server.</li>
+    <li>For <code>serve</code>, it reads the thread settings (<code>_threads_config</code>), ignores <code>SIGPIPE</code>, calls <code>socket</code>, <code>setsockopt(SO_REUSEADDR)</code>, <code>bind</code> and <code>listen</code>, prints the banner, and hands the socket to the thread pool (<code>_threads_serve</code>).</li>
 </ol>
 
-<h3>The Accept Loop</h3>
+<h3 id="threads">Threads</h3>
 
-<p>The server is a plain blocking loop. It handles one connection at a time and closes each one after responding.</p>
+<p>The server runs a pool of real threads, all sharing one address space, configured in <code>.env</code> (see <a href="/docs/configuration">Configuration</a>):</p>
 
-<pre><code class="language-asm">Laccept:
-    mov x0, x23                     // listening socket
+<ul>
+    <li>It starts <code>TARGET_THREADS</code> workers (default: one per CPU).</li>
+    <li>When every worker is busy and connections are waiting, the main thread starts more, up to <code>MAX_THREADS</code>.</li>
+    <li>A worker above <code>TARGET_THREADS</code> exits after <code>THREAD_IDLE_TIMEOUT</code> without work; after ten times that, the pool shrinks to <code>MIN_THREADS</code>.</li>
+    <li><code>THREADS=1</code> serves on the main thread alone.</li>
+    <li><kbd>Ctrl+C</kbd> or <code>SIGTERM</code> stops accepting, lets in-flight requests finish, joins every worker and exits.</li>
+</ul>
+
+<p>Each worker runs this loop, in <code>framework/Foundation/Threads.arm64.s</code>. All of them block in <code>accept</code> on the same listening socket, and the kernel hands each new connection to one of them:</p>
+
+<pre><code class="language-asm">Lw_next:
+    LDG x9, _thr_stop               // shutting down?
+    cbnz x9, Lw_stopped
+    mov x0, x20                     // the listening socket
     mov x1, #0
     mov x2, #0
-    bl _accept
-    sxtw x24, w0
-    tbnz x24, #63, Laccept          // accept failed: try again
-    ...                             // SO_RCVTIMEO = 5s, SO_NOSIGPIPE
-    mov x0, x24
+    bl _accept                      // wakes every 250 ms to check the flags
+    sxtw x21, w0
+    tbnz x21, #63, Lw_idle          // nothing yet: retire if idle too long
+    LA x0, _thr_busy
+    mov x1, #1
+    bl _atomic_add                  // the supervisor watches this count
+    ...                             // SO_RCVTIMEO = 5s (SO_NOSIGPIPE on macOS)
+    mov x0, x21
     bl _http_handle                 // the HTTP kernel
-    mov x0, x24
+    mov x0, x21
     bl _close
-    b Laccept</code></pre>
+    LA x0, _thr_busy
+    mov x1, #-1
+    bl _atomic_add
+    b Lw_next</code></pre>
+
+<p>Everything a request touches is either private to its thread or locked. Each thread has a <strong>context block</strong>, found through the CPU's thread register (<code>TPIDR_EL0</code> on arm64 Linux, <code>fs</code> on x86-64). It holds the request and response buffers, the arena, and the Blade, expression and validation state. The few things threads share are guarded by mutexes: the session table, the guestbook and the request log. Sessions follow Laravel's load-at-start, save-at-end model, so two concurrent requests in one session are last-write-wins, as in Laravel's default (non-blocking) sessions.</p>
 
 <h3>The HTTP Kernel</h3>
 
@@ -70,12 +90,16 @@
     b 1b
 2:  bl _router_match                // x0 = route entry, x1 = method mismatch?
     cbz x0, 3f
+    mov x19, x0
+    bl _web_middleware              // StartSession + VerifyCsrfToken (not /api)
+    cbnz x0, 9f
+    mov x0, x19
     bl _router_dispatch             // call the controller action
     b 9f
 3:  mov x20, x1
     LSTR x0, "GET"
     bl _request_method_is
-    LDG x9, _req_is_head
+    TLDG x9, T_req_is_head          // per-thread: see Threads above
     orr x0, x0, x9
     cbz x0, 4f
     bl _serve_static                // try public/{path}
@@ -90,17 +114,20 @@
 
 <h2>Focus on Memory</h2>
 
-<p>Nothing in the request path calls <code>malloc</code>. Memory comes from three places:</p>
+<p>Nothing in the request path calls <code>malloc</code>. At boot, the process reserves <code>MEMORY_LIMIT</code> of address space once; the operating system only commits pages when they are touched. Memory is handed out in 64&nbsp;KiB chunks to:</p>
 
 <ul>
-    <li><strong>Static buffers</strong> in <code>__bss</code>: the 64&nbsp;KiB request buffer, the 2&nbsp;MiB response body and the header buffer.</li>
-    <li><strong>The request arena</strong>: an 8&nbsp;MiB bump allocator. <code>_arena_alloc</code> moves a pointer forward, and <code>_arena_reset</code> sets it back to zero at the start of each request. Decoded input, loaded templates and formatted numbers live here.</li>
-    <li><strong>Your own static storage</strong>, for anything that must outlive a request. See <a href="/docs/models#writable-models">Writable Models</a>.</li>
+    <li><strong>The request arena</strong>, one per thread: a bump allocator. <code>_arena_alloc</code> moves a pointer forward, and grows by chaining 1&nbsp;MiB blocks. <code>_arena_reset</code> starts over after each request and hands the extra blocks back. The request itself, decoded input, loaded templates and formatted numbers live here.</li>
+    <li><strong>The response buffer</strong>, per thread, which grows with the body.</li>
+    <li><strong>The persistent heap</strong>, for anything that outlives a request: the SQLite page cache, schemas and prepared statements.</li>
+    <li><strong>Your own static storage</strong>, for data you define in assembly. See <a href="/docs/models#writable-models">Writable Models</a>.</li>
 </ul>
+
+<p>The limits are PHP's. When a request passes <code>MEMORY_REQUEST_LIMIT</code> (PHP's <code>memory_limit</code>, 128M by default), it ends with <code>Allowed memory size of N bytes exhausted (tried to allocate M bytes)</code>, logged as a <code>PHP Fatal error</code>, and a 500 page. Other threads carry on. <code>MEMORY_LIMIT</code> caps the whole process.</p>
 
 <div class="callout warning">
     <strong>Warning</strong>
-    <p>One request at a time is a real limitation. A client that connects and then sends nothing holds the server until the 5-second read timeout fires. That's fine for local development and not acceptable anywhere else.</p>
+    <p>Each connection serves one request (<code>Connection: close</code>, no keep-alive), and a client that connects and sends nothing ties up one worker until the 5-second read timeout fires. There is no TLS. That's fine for local development and not acceptable anywhere else.</p>
 </div>
 
 <nav class="docs-pager"><a href="/docs/artisan">← Artisan Console</a><a href="/docs/assembly">Assembly for PHP Developers →</a></nav>

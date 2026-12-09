@@ -17,10 +17,15 @@
     <tbody>
         <tr><td><code>serve</code></td><td>Build if needed, then start the HTTP server. Options: <code>--port=</code> and <code>--host=</code>.</td></tr>
         <tr><td><code>route:list</code></td><td>List all registered routes. The binary reads its own route table to print this.</td></tr>
+        <tr><td><code>tinker --execute="…"</code></td><td>Evaluate one PHP expression with the Blade expression engine and print it as JSON.</td></tr>
+        <tr><td><code>db:sql</code></td><td>Run SQL from a file (or <code>-</code> for stdin) on the <code>.sqlite</code> file in <code>DB_DATABASE</code> (default <code>database/database.sqlite</code>; like Laravel, it must already exist), with the native SQLite engine, and print each statement's rows as JSON.</td></tr>
+        <tr><td><code>db:dump</code></td><td>Print a <code>.sqlite</code> file's schema and rows (<code>--all</code> for every table, <code>--check</code> to verify its structure).</td></tr>
+        <tr><td><code>migrate</code>, <code>db:seed</code></td><td>Not implemented yet: they arrive with the schema builder.</td></tr>
         <tr><td><code>down</code></td><td>Put the application into maintenance mode (every request gets a 503).</td></tr>
         <tr><td><code>up</code></td><td>Bring the application out of maintenance mode.</td></tr>
         <tr><td><code>about</code></td><td>Show the app name, architecture, binary size and line count.</td></tr>
         <tr><td><code>build</code></td><td>Run <code>make</code>.</td></tr>
+        <tr><td><code>test</code></td><td>Build, then run the HTTP smoke tests against the binary.</td></tr>
     </tbody>
 </table>
 
@@ -30,7 +35,7 @@
 ./artisan serve --port=8080
 ./artisan serve --host=0.0.0.0 --port=80</code></pre>
 
-<p>The server runs in the foreground until you press <kbd>Ctrl+C</kbd>. If the port is taken, you get an error instead:</p>
+<p>The server runs in the foreground, on a pool of threads (see <a href="/docs/lifecycle#threads">Threads</a>), until you press <kbd>Ctrl+C</kbd>. Requests already in flight are allowed to finish. If the port is taken, you get an error instead:</p>
 
 <pre><code class="language-shell">   ERROR  Failed to listen on port 8000 (is it already in use?)</code></pre>
 
@@ -51,7 +56,7 @@
 
 <h2>Writing Commands</h2>
 
-<p>A console command is a branch in <code>_main</code> in <code>framework/Foundation/Kernel.arm64.s</code>, which compares <code>argv[1]</code> against each command name. To add <code>inspire</code>:</p>
+<p>A console command is a branch in <code>_kernel_main</code> in <code>framework/Foundation/Kernel.arm64.s</code>, which compares <code>argv[1]</code> against each command name. To add <code>inspire</code>:</p>
 
 <pre><code class="language-asm">    ldr x21, [x20, #8]              // argv[1]
     ...

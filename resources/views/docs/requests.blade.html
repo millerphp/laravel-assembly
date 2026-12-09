@@ -8,10 +8,10 @@
 
 <h2>Accessing the Request</h2>
 
-<p>There's no <code>$request</code> object to inject. The current request is a set of globals that <code>_request_parse</code> fills in. Read them with <code>LDG</code>:</p>
+<p>There's no <code>$request</code> object to inject. The current request is a set of per-thread variables that <code>_request_parse</code> fills in: every server thread has its own, in its <a href="/docs/lifecycle#threads">context block</a>. Read one with <code>TLDG</code> and the variable's <code>T_</code> offset (<code>_req_path</code> is <code>T_req_path</code>):</p>
 
 <table>
-    <thead><tr><th>Global</th><th>Contains</th><th>Laravel</th></tr></thead>
+    <thead><tr><th>Variable</th><th>Contains</th><th>Laravel</th></tr></thead>
     <tbody>
         <tr><td><code>_req_method</code>, <code>_req_method_len</code></td><td><code>GET</code>, <code>POST</code>, …</td><td><code>$request->method()</code></td></tr>
         <tr><td><code>_req_path</code>, <code>_req_path_len</code></td><td><code>/posts/hello-world</code> (raw, not decoded)</td><td><code>$request->getPathInfo()</code></td></tr>
@@ -25,8 +25,8 @@
     bl _request_method_is           // $request-&gt;isMethod('post')
     cbnz x0, 1f
 
-    LDG x0, _req_path
-    LDG x1, _req_path_len
+    TLDG x0, T_req_path
+    TLDG x1, T_req_path_len
     LSTR x2, "/api/"
     bl _slice_starts_cstr           // $request-&gt;is('api/*')</code></pre>
 
