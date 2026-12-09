@@ -28,7 +28,9 @@ Conformance is measured against real Blade: `tests/blade/run.sh` renders
 | `framework/Support/Float.<arch>.s` | IEEE doubles with PHP's semantics: formatting, parsing, rounding (see "Floats") |
 | `framework/Support/Libm.<arch>.s`, `framework/Support/libm_data.s` | musl's libm (`pow`, `exp`, `log`, trig, ...), bit for bit (see "Libm") |
 | `framework/Support/Json.<arch>.s` | `json_decode` (the translator's file reader, and the `json_decode()` helper) |
-| `framework/Database/Sqlite/*.<arch>.s`, `framework/include/sqlite.inc` | native SQLite storage: pager, b-tree cursors, records, schema, `db:dump` (see "SQLite storage") |
+| `framework/Database/Sqlite/*.<arch>.s`, `framework/include/{sqlite,sql}.inc` | the native SQLite engine: storage (pager, b-trees, records, schema, journal, `db:dump`) and SQL (lexer → parser → resolver → planner → executor, functions, writes, triggers); thread-safe (see "SQLite storage", "SQL engine", "SQL engine — threads") |
+| `framework/Support/{Chunks,Heap,Memory}.<arch>.s`, `framework/include/mem.inc` | the memory manager: chunk pool, persistent heap, per-thread request arena, PHP's memory-limit fatal (see "Memory") |
+| `framework/Foundation/Threads.<arch>.s`, `framework/Support/Sync.<arch>.s`, `framework/include/thread.inc` | the server's thread pool, per-thread contexts, mutexes and atomics (see "Threads") |
 | `app/View/components.s` | shared data: class components (tag name → asm handler) |
 
 ## Values
@@ -96,7 +98,7 @@ either holder clones.
 | `_arr_cow` | `(slot*) → ARR*` | see copy-on-write |
 | `_val_set_error` | `(msg_cstr)` | sets `_val_error` (quad, nonzero = message cstr) if not already set |
 
-`_val_error` (global quad) is cleared by Blade before each expression and
+`_val_error` (a per-thread quad, `T_val_error`) is cleared by Blade before each expression and
 checked after it.
 
 ## Floats
@@ -267,7 +269,7 @@ null; never errors) and `empty(x)`.
 NAN and uncomparable arrays answer false both ways.
 
 Short-circuiting (`&& || and or ?? ?: ? :`) parses the untaken side with the
-global skip flag `_expr_skip` raised: nothing is called, assigned or allocated,
+per-thread skip flag `_expr_skip` (`T_expr_skip`) raised: nothing is called, assigned or allocated,
 results are `V_NULL`. Reading an undefined variable or key is `V_UNDEF`, not an
 error (Laravel would throw; fixtures avoid it). Errors (syntax, unknown function,
 division by zero, ...) set `_val_error` via `_val_set_error`; evaluation then
@@ -642,7 +644,7 @@ statements (`_tok_next`), `DK_NONE` in the table.
 syntax error (control characters in strings, unpaired surrogates, trailing
 input, depth > 512); `\uXXXX` → UTF-8. Integers are `V_INT`; a fraction, an
 exponent or an integer beyond int64 is a `V_FLOAT` (`_flt_strtod`). UTF-8 is not
-validated. Its state is global (`_jd_st`); it is not reentrant.
+validated. Its state is per thread (`T_jd_st`); it is not reentrant within a thread.
 
 ## Sessions, CSRF, validation, auth
 
@@ -655,7 +657,11 @@ has the layout.
 id, and a data area of records `[kind u8, age u8, klen u16, vlen u16, key,
 value]` (`SK_PUT`, `SK_FLASH`, `SK_ERROR`, `SK_OLD`). Session data never
 points into the arena; a write that does not fit (key > 255, value > 2048, or
-a full area) is refused. `_sess_cur` is the request's session or 0.
+a full area) is refused. `_sess_cur` (per thread) is the request's session or 0.
+Phase T: the table is shared by every thread under `_sess_mutex`; a request
+works on its own copy (`T_sess_work`), loaded by `_StartSession` and written
+back by `_session_finish`, so two concurrent requests of one session are
+last-write-wins, as Laravel's default (non-blocking) sessions (see "Threads").
 
 | Function | Signature | Notes |
 |---|---|---|

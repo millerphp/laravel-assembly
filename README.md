@@ -18,7 +18,9 @@ a live Blade showcase at `/blade`. It uses no PHP, no C and no `malloc`.
 ./artisan test             # build, then run tests/smoke.sh against the binary
 bin/laravel-<os>-<arch> view:render welcome   # render one view to stdout (no server)
 ./artisan tinker --execute="array_sum([1, 2, 3])"   # evaluate one expression, print its JSON
-./artisan db:sql file.sql | migrate[:fresh|:rollback|:status] | db:seed   # stubs (database work in progress)
+DB_DATABASE=app.sqlite ./artisan db:sql file.sql   # run SQL on a real .sqlite file (native engine)
+./artisan db:dump [--all] [--check] file.sqlite       # print a database's schema and rows
+./artisan migrate[:fresh|:rollback|:status] | db:seed # stubs until phase D7
 ```
 
 ## Building
@@ -50,7 +52,7 @@ On Linux the request log shows UTC, since there is no tz database without libc.
 | `MEMORY_ITEM_MAX` | `16M` | the largest single allocation (one string, blob or buffer); SQL reports "string or blob too big" |
 | `DB_CACHE_SIZE` | `-2000` | SQLite page cache per connection, as `PRAGMA cache_size` (negative = KiB, positive = pages); bigger transactions spill to the file as SQLite does |
 | `MEMORY_DEBUG` | off | `1` prints memory statistics to stderr after each request / command |
-| `MIN_THREADS` | `1` | `serve` runs a pool of real threads (arm64 so far); it never shrinks below this |
+| `MIN_THREADS` | `1` | `serve` runs a pool of real threads; it never shrinks below this |
 | `TARGET_THREADS` | online CPUs | threads started at boot |
 | `MAX_THREADS` | 4 × `TARGET_THREADS` | when every thread is busy and connections wait, the pool grows up to this |
 | `THREADS` | | shorthand: `MIN = TARGET = MAX`; `THREADS=1` serves on one thread |
@@ -75,7 +77,10 @@ framework/                     "Illuminate", in assembly
   include/os/<os>/os.inc       SECTION_* and BSS macros, socket constants
   Platform/<Os>.<arch>.s       the OS layer: Darwin names itself; Linux adds _start + raw syscalls;
                                _random_bytes (getrandom / arc4random_buf)
-  Foundation/Kernel.*.s        main(), socket server, middleware pipeline, static files, request log
+  include/{mem,thread,sql,sqlite}.inc  memory, thread-context and SQLite layouts (shared)
+  Foundation/Kernel.*.s        main(), the HTTP request cycle, middleware pipeline, static files, request log
+  Foundation/Threads.*.s       the server: burstable thread pool (MIN/TARGET/MAX_THREADS), graceful shutdown
+  Foundation/Console.*.s       artisan-style commands (view:render, tinker, db:sql, db:dump, ...)
   Http/Request.*.s             request line, headers, Content-Length body, input(), cookie(), _method
   Http/Response.*.s            status/headers, Set-Cookie, echo + htmlspecialchars, JSON, redirect(), abort()
   Http/Middleware.*.s          PreventRequestsDuringMaintenance, RedirectTrailingSlash
@@ -98,6 +103,12 @@ framework/                     "Illuminate", in assembly
   Support/Json.*.s             json_decode (the translator's file reader)
   Support/{Str,Memory,Env}.*.s strings, per-request arena + memory-limit fatals, file I/O, .env loader
   Support/{Chunks,Heap}.*.s    the memory manager: budgets, 64 KiB chunk pool, persistent heap
+  Support/Sync.*.s             mutexes (futex / os_unfair_lock), atomics, sleep, CPU count
+  Support/Float.*.s            IEEE doubles with PHP's formatting, parsing and rounding
+  Support/Libm.*.s             musl's libm, so float math matches PHP bit for bit
+Database/Sqlite/*.*.s          a native SQLite: pager, b-trees, rollback journal, locks, and a SQL
+  (under framework/)           engine (parser, planner, executor, functions incl. JSON1 and dates,
+                               DDL, constraints, triggers) that reads and writes real .sqlite files
 app/
   Http/Kernel.s                global middleware stack (shared)
   Http/Controllers/*.*.s       Home, Page, Post, Guestbook, Auth, Api, Docs
@@ -113,6 +124,9 @@ routes/web.s                   the routes (shared)
 tests/smoke.sh                 black-box HTTP tests for any built binary
 tests/diff.sh                  arm64 vs x86_64: same requests, byte-identical responses
 tests/blade/                   Blade conformance: views/cases/, expected/ (from real Blade), state/, oracle/, run.sh
+tests/db/                      SQLite conformance against PHP's PDO sqlite and the sqlite3 CLI: SQL,
+                               storage, crash recovery, multi-threaded locking (run.sh)
+tests/threads.sh               concurrency stress test of the threaded server, plus a benchmark
 resources/views/**.blade.html  templates (re-read every request, so no rebuild needed)
 lang/<locale>.json             translations (re-read every request)
 public/                        static assets
@@ -244,6 +258,7 @@ exist for Laravel's one- and two-form locales only (`en`, `de`, `fr`, `ja`, …)
 
 ```sh
 make test                          # tests/smoke.sh + tests/blade/run.sh + tests/db/run.sh for this target
+tests/threads.sh                   # thousands of concurrent requests, sessions, pool growth/shrink, shutdown
 tests/diff.sh                      # arm64 and x86_64 must answer identically
 make golden                        # re-render tests/blade/expected with real Blade and
                                    # tests/db/expected with PDO sqlite + illuminate/database (needs PHP, sqlite3)
@@ -254,8 +269,12 @@ On an x86 machine, run arm64 builds with qemu: `RUNNER=qemu-aarch64-static` for
 
 ## Not implemented
 
-The server is single-threaded and serves one connection at a time, with a 5 s
-read timeout and `Connection: close`. There is no database: the guestbook and
-the sessions live in memory and reset on restart. Cookies are not encrypted
-(the session id is the cookie value) and there is no `XSRF-TOKEN` cookie. Requests are capped at 64 KiB
-and responses at 2 MiB.
+The server answers each connection with `Connection: close` (no keep-alive)
+and a 5 s read timeout. The SQLite engine exists, but the app doesn't use it
+yet: `DB::`, the query builder, migrations and Eloquent are the next phases
+(see `DB-PROGRESS.md`), so the guestbook and the sessions still live in memory
+and reset on restart. Cookies are not encrypted (the session id is the cookie
+value) and there is no `XSRF-TOKEN` cookie. Request headers are capped at
+64 KiB; bodies and responses grow up to the memory limits. The SQLite engine
+has no WAL mode, no `VACUUM` and no UTF-16 databases; the full list is in
+`DB-PROGRESS.md`.
