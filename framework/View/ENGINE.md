@@ -20,6 +20,12 @@ Conformance is measured against real Blade: `tests/blade/run.sh` renders
 | `framework/View/directives.s` | shared data: directive name → handler, block role |
 | `framework/View/Blade.<arch>.s` | template renderer, directives, view-variable scope stack |
 | `framework/View/Components.<arch>.s` | `<x-…>` component and slot tags, the attribute bag, `@props`, `@aware` |
+| `framework/View/Session.<arch>.s` | `csrf_token()` `csrf_field()` `method_field()` `old()` `session()`, `$errors`, `@csrf` `@method` `@error` `@session` |
+| `framework/Auth/Guard.<arch>.s` | `auth()`, `@auth` `@guest` `@elseauth` `@elseguest` (and the login itself) |
+| `framework/Session/Store.<arch>.s`, `framework/include/session.inc` | the session store the two above read (see "Sessions, CSRF, validation, auth") |
+| `framework/Translation/Translator.<arch>.s` | `__()` `trans()` `trans_choice()` `app()`, `@lang` `@endlang` `@choice` (see "Translations") |
+| `framework/Translation/plurals.s` | shared data: the locale lists of the plural rules |
+| `framework/Support/Json.<arch>.s` | `json_decode` (the translator's file reader, and the `json_decode()` helper) |
 | `app/View/components.s` | shared data: class components (tag name → asm handler) |
 
 ## Values
@@ -38,7 +44,7 @@ memory as a 24-byte **slot** `[type, a, b]`. Types (`view.inc`):
 | `V_ARRAY` | ARR* | | `array`; with `ARRF_OBJECT` it is a `stdClass` |
 | `V_TABLE` | collection | | a static model table (`COLL_*` in `laravel.inc`), iterable, countable |
 | `V_ROW` | collection | row | one row of a table; `->field` / `['field']` read a column as `V_STR` |
-| `V_OBJECT` | class id | instance | builtin objects: `OBJ_LOOP` (`$loop`, b = LOOP*), `OBJ_ATTRS` (`$attributes`, b = ARR*), `OBJ_SLOT` (`$slot`, b = CSLOT*), `OBJ_APPEND` (`prepends()`, b = slot*) |
+| `V_OBJECT` | class id | instance | builtin objects: `OBJ_LOOP` (`$loop`, b = LOOP*), `OBJ_ATTRS` (`$attributes`, b = ARR*), `OBJ_SLOT` (`$slot`, b = CSLOT*), `OBJ_APPEND` (`prepends()`, b = slot*), `OBJ_ERRORS` (`$errors`), `OBJ_SESSION` (`session()`), `OBJ_AUTH` (`auth()`), `OBJ_APP` (`app()`), `OBJ_TRANSLATOR` (`app('translator')`, `trans()`); the last five have no instance (b = 0) and read global state |
 
 All memory for values comes from the per-request arena (`_arena_alloc`).
 
@@ -141,6 +147,28 @@ name `"Str::limit"`. A handler is `(t,a,b) handler(argv, argc)`.
 
 `$loop` (`OBJ_LOOP`, b = LOOP*): `index iteration remaining count first last
 even odd depth parent` (parent → the enclosing loop object, or null).
+
+Session-backed objects (methods in `h_methods`, handlers in `Session` /
+`Guard`; their string form is `""`, they are always truthy):
+- `$errors` (`OBJ_ERRORS`, a `ViewErrorBag` forwarding to its default bag):
+  `has(key = null)` (null → `any()`), `any`, `first(key = null)` (`""` if none),
+  `get(key)` and `all()` (lists), `count`, `isEmpty`, `isNotEmpty`,
+  `getBag(name)` (the one bag). Shared into every view as `errors`.
+- `session()` (`OBJ_SESSION`): `get(key, default)`, `has(key)`, `token()`.
+- `auth()` / `auth(guard)` (`OBJ_AUTH`): `check`, `guest`, `id` (int or null),
+  `user` (a `V_ROW` of `_User_table`: `->id ->name ->email`, or null),
+  `guard(name)` (itself; there is one guard).
+
+- `app()` (`OBJ_APP`): `getLocale`, `currentLocale`, `isLocale(l)`.
+- `app('translator')` / `trans()` (`OBJ_TRANSLATOR`): `get(key, replace,
+  locale)`, `choice(key, number, replace, locale)`, `has(key, locale)`,
+  `getLocale`. Handlers in `Translation/Translator`.
+
+Functions (functions.s): `csrf_token()` (`V_STR`; starts a session if needed),
+`csrf_field()` / `method_field(m)` (`V_HTML`, Laravel's markup, `m` not
+escaped), `old(key, default)` (`old()` → array of all old input),
+`session(key, default)` / `session()`, `auth()`. Session values are strings,
+copied into the arena when read.
 
 ## Blade.<arch>.s — scope
 
@@ -392,3 +420,116 @@ value])))` (styles `;`-finished), others override; result order is
 handler, "param1,param2"` in `laravel.inc`) — e.g.
 `app/View/Components/Greeting.<arch>.s`; its PHP twin lives in
 `tests/blade/oracle/components.php` so the oracle renders the same thing.
+
+## Session.<arch>.s, Guard.<arch>.s — directives
+
+They compile like Blade, and keep their bookkeeping in view variables
+(`_var_find` / `_var_slot`), exactly as the PHP Blade generates:
+
+- `@csrf` → `echo csrf_field()`; `@method(m)` → `echo method_field(m)`
+  (statements: they eat a newline).
+- `@error(field)` (`DK_OPEN`, `_bd_error`): if `$errors->has(field)`:
+  `if (isset($message)) $__messageOriginal = $message; $message =
+  $errors->first(field);` then `_if_tail`. `@enderror` (`DK_CLOSE`) runs only
+  when reached by executing: `unset($message)` (stores `V_UNDEF`), then `$message
+  = $__messageOriginal` if that is set — it is never unset, as in Blade. With
+  `@else`, a taken `@error` branch skips the `@enderror` code (Blade compiles
+  it inside the `else`).
+- `@session(key)` / `@endsession`: the same with `$value` and the array
+  `$__sessionPrevious` (push; `array_pop` on end, unset when empty).
+- `@auth` / `@guest` (`DK_OPEN`, an optional guard name is ignored), closed by
+  `@endauth` / `@endguest` (`_bd_end`). `@elseauth` / `@elseguest` are `DK_MID`
+  entries with the handler `_bd_else_auth`; `_if_tail` recognises that handler
+  and asks `_else_auth_cond()` (it reads the name in `_dir_tok`) whether the
+  branch holds.
+
+## Translations
+
+`framework/Translation/Translator.<arch>.s` is `Illuminate\Translation\Translator`
+with the JSON loader only. Lines are `<LANG_PATH>/<locale>.json` (`LANG_PATH`
+defaults to `lang`; `tests/blade/run.sh` sets `tests/blade/lang`, like the
+oracle), decoded with `_json_decode(…, assoc = 1)` into a PHP array and cached
+per request (up to 4 locales; `_view_reset` tail-calls `_lang_reset`). The
+locale is `APP_LOCALE` (`"en"` when unset or empty); `APP_FALLBACK_LOCALE`
+(unset = none, as in the oracle) only matters to `choice()`. A locale
+containing `/`, `\`, `..` or NUL has no file; invalid JSON is reported on
+stderr (`_cm_report`) and treated as an empty file (Laravel throws).
+
+| Function | Signature | Notes |
+|---|---|---|
+| `_lang_reset` | `()` | leaf; per request |
+| `_lang_locale` | `() → (ptr, len)` | the current locale |
+| `_lang_fallback` | `() → (ptr, len)` | ptr 0 when none |
+| `_lang_table` | `(loc_ptr, loc_len) → ARR* \| 0` | the locale's decoded file (cached) |
+| `_lang_line` | `(key_ptr, key_len, loc_ptr, loc_len) → (t,a,b)` | the line, `V_UNDEF` when missing or null |
+| `_trans_get` | `(key_ptr, key_len, replace_ARR \| 0, loc_ptr \| 0, loc_len) → (ptr, len)` | `Translator::get`: a missing or falsy line gives the key (`$line ?: $key`), then `_trans_replace` |
+| `_trans_replace` | `(ptr, len, replace_ARR \| 0) → (ptr, len)` | `makeReplacements`: for each `key => value` the patterns `:` + `Str::ucfirst(key)` → `ucfirst(value)`, `:` + `Str::upper(key)` → `upper(value)`, `:key` → value, later duplicates winning; then `strtr` — at each `:` the longest pattern, no rescanning. Case mapping is ASCII |
+| `_trans_select` | `(ptr, len, num_slot*, loc_ptr \| 0, loc_len) → (ptr, len)` | `MessageSelector::choose`: the first `\|`-segment whose `{n}`/`[a,b]` condition (`/^\s*[\{\[]\s*([-?\d\|*,\.*]*)\s*[\}\]]/`) holds, trimmed; else the plural form (conditions stripped, *not* trimmed), the first segment when that form doesn't exist. Comparisons are PHP 8's (`_val_compare` against the condition strings), `*` is open-ended |
+| `_plural_index` | `(loc_ptr \| 0, loc_len, num_slot*) → idx` | `getPluralIndex`: `abs()` of numeric values; locales in `_plural_rule1` → `n == 1 ? 0 : 1`, `_plural_rule2` → `n == 0 \|\| n == 1 ? 0 : 1`, anything else (incl. no locale) → 0 |
+
+`trans_choice(key, number, replace, locale)` (`_fn_trans_choice`): countable
+numbers are counted; the locale is `localeForChoice` — the given/current one if
+its file has the key, else the fallback (possibly none, giving plural index 0:
+that is why `trans_choice('Missing|Missings', 2)` is `"Missing"`); the line is
+`get(key, [], locale)`; `replace['count'] ??= number` (on a copy). `__(null)`
+is null, `trans(null)` the translator. `@lang(args)` / `@choice(args)` echo
+`get(...)` / `choice(...)` **unescaped**; `@lang` without arguments or with a
+first argument starting `[` is Blade's `startTranslation`: `_cap_begin`, and
+`@endlang` echoes `get(trim(captured), replacements)`. All three are
+statements (`_tok_next`), `DK_NONE` in the table.
+
+**`_json_decode(ptr, len, assoc) → (t,a,b)`** (`Support/Json`): PHP's
+`json_decode`: objects → arrays (assoc) or `ARRF_OBJECT` arrays; `null` on any
+syntax error (control characters in strings, unpaired surrogates, trailing
+input, depth > 512); `\uXXXX` → UTF-8. Integers only: a fraction, exponent or
+an out-of-range integer sets the engine error and gives null. UTF-8 is not
+validated. Its state is global (`_jd_st`); it is not reentrant.
+
+## Sessions, CSRF, validation, auth
+
+Not part of the view layer, but what it reads. `framework/include/session.inc`
+has the layout.
+
+**Store** (`framework/Session/Store.<arch>.s`): `_sessions` is `SESS_MAX`
+(256) records of `SESS_SIZE` (4096) bytes: id, CSRF token (40 random
+`[A-Za-z0-9]` each, from `_random_bytes`, rejection-sampled), LRU clock, user
+id, and a data area of records `[kind u8, age u8, klen u16, vlen u16, key,
+value]` (`SK_PUT`, `SK_FLASH`, `SK_ERROR`, `SK_OLD`). Session data never
+points into the arena; a write that does not fit (key > 255, value > 2048, or
+a full area) is refused. `_sess_cur` is the request's session or 0.
+
+| Function | Signature | Notes |
+|---|---|---|
+| `_session_reset` | `()` | per request / `view:render` |
+| `_StartSession` | `() → 0` | the `laravel_session` cookie's session, if it is in the table: age its flash data (records with age 1 are dropped, the rest get age 1), touch it |
+| `_session_ensure` | `() → slot \| 0` | create the session if there is none (cookie queued) |
+| `_session_finish` | `()` | `Set-Cookie` if the session is new or its id changed |
+| `_session_token` | `() → (ptr, len)` | csrf token (ensures a session) |
+| `_session_find` | `(kind, kptr, klen, from) → (vptr, vlen, next)` | first record at or after data offset `from` with that kind (`SK_ANY` = put or flash) and key (kptr 0 = any); `next` = offset after it, or -1. The value points into the session |
+| `_session_put` | `(kind, kptr, klen, vptr, vlen) → ok` | copies; put/flash replace the key's put/flash value, old replaces, errors append |
+| `_session_forget` | `(kind, kptr, klen)` | kptr 0 = every key of that kind |
+| `_session_flash_cstr` | `(key_cstr, value_cstr) → ok` | |
+| `_session_regenerate` / `_session_invalidate` | `()` | new id + token (keeping / dropping the data and user) |
+| `_web_middleware` | `() → handled` | `_StartSession` + `_VerifyCsrfToken`, skipped for `/api`; the kernel runs it after a route matched |
+| `_VerifyCsrfToken` | `() → handled` | non-reading methods need `_token` input or `X-CSRF-TOKEN` = the token (`_ct_eq`), else `_abort(419)` |
+| `_ct_eq` | `(a, b, len) → bool` | constant time |
+| `_ct_eq_slice` | `(secret, slen, given, glen) → bool` | time depends on `slen` only |
+| `_session_fake` | `()` | `view:render`: a session whose id and token are the oracle's `TEST_CSRF_TOKEN`, seeded from `$BLADE_STATE` |
+
+**Validator** (`framework/Validation/Validator.<arch>.s`): `_validate(rules)
+→ ok` with `rules` = `.quad field_cstr, rules_cstr, …, 0`; on failure it has
+already forgotten the previous errors and old input, flashed the new ones
+(`_vd_flash_input`: every query/body field but the password ones) and
+answered `303` via `_redirect_back` (same-origin `Referer` path, else the
+current path; only `"/"` + printable ASCII, never `//` or `/\`).
+`_validation_error(field, msg)` does the same for one message.
+
+**Guard** (`framework/Auth/Guard.<arch>.s`): `_auth_attempt(email, len, pw,
+len) → id | 0`, `_auth_login(id)` (regenerates), `_auth_logout()`
+(invalidates), `_auth_id() → id | 0`, `_auth_user_row() → row | 0`.
+
+**Fixture state.** `tests/blade/state/<case>.tsv` (optional) seeds both the
+oracle (`tests/blade/oracle/session.php`) and `view:render` (`run.sh` sets
+`BLADE_STATE`): lines `kind<TAB>key[<TAB>value]`, kind `error`, `old`,
+`session`, `flash` or `user` (key = user id).
+

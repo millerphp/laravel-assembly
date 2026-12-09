@@ -1,7 +1,8 @@
 #!/bin/bash
 # Cross-architecture parity: start the arm64 and x86_64 Linux builds side by
 # side, send both the same requests, and require byte-identical responses
-# (after masking the architecture name and the uptime/request counters).
+# (after masking the architecture name, the uptime/request counters and the
+# random session ids / CSRF tokens).
 # Also renders every Blade fixture with both binaries.
 #
 #   tests/diff.sh                      needs both bin/laravel-linux-* built
@@ -64,7 +65,7 @@ for c in $(ls tests/blade/views/cases | sed 's/\.blade\.html$//'); do
     VIEW_PATH=tests/blade/views APP_NAME="Blade Test" APP_ENV=testing $X86_RUNNER $X86 view:render cases.$c > "$TMP/x86/blade-$c" 2>&1
 done
 
-mask='s/arm64/ARCH/g; s/x86_64/ARCH/g; s/Content-Length: [0-9]*/Content-Length: N/; s/"uptime_seconds":[0-9]*/U/; s/"requests":[0-9]*/R/; s/<strong>[0-9]*<\/strong>/N/g'
+mask='s/arm64/ARCH/g; s/x86_64/ARCH/g; s/Content-Length: [0-9]*/Content-Length: N/; s/"uptime_seconds":[0-9]*/U/; s/"requests":[0-9]*/R/; s/<strong>[0-9]*<\/strong>/N/g; s/laravel_session=[A-Za-z0-9]*/laravel_session=SID/; s/name="_token" value="[A-Za-z0-9]*"/name="_token" value="TOKEN"/g; s/<meta name="csrf-token" content="[A-Za-z0-9]*"/<meta name="csrf-token" content="TOKEN"/g'
 diffs=0 total=0
 [ "$(ls "$TMP/arm" | wc -l)" -gt 50 ] || { echo "  captured too few responses — did both servers answer?"; exit 1; }
 for f in "$TMP"/arm/*; do

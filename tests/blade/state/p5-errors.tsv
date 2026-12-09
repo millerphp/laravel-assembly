@@ -1,0 +1,8 @@
+error	name	The name field is required.
+error	name	The name field must be at least 3 characters.
+error	email	The email field must be a valid email address.
+error	first_name	The selected first name is <invalid> & "quoted".
+old	name	Ada <Lovelace>
+old	email	ada@example
+# comments and blank lines are ignored
+

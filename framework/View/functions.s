@@ -77,4 +77,21 @@ BLADE_FUNCTIONS_BEGIN
     BLADE_FUNCTION "Str::startsWith", _bf_str_s_starts_with
     BLADE_FUNCTION "Str::endsWith", _bf_str_s_ends_with
     BLADE_FUNCTION "Str::ucfirst", _bf_ucfirst
+
+    // sessions, forms, auth (framework/View/Session.<arch>.s, framework/Auth/Guard.<arch>.s)
+    BLADE_FUNCTION "csrf_token", _fn_csrf_token
+    BLADE_FUNCTION "csrf_field", _fn_csrf_field
+    BLADE_FUNCTION "method_field", _fn_method_field
+    BLADE_FUNCTION "old", _fn_old
+    BLADE_FUNCTION "session", _fn_session
+    BLADE_FUNCTION "auth", _fn_auth
+
+    // translations, the application (framework/Translation/Translator.<arch>.s)
+    BLADE_FUNCTION "__", _fn___
+    BLADE_FUNCTION "trans", _fn_trans
+    BLADE_FUNCTION "trans_choice", _fn_trans_choice
+    BLADE_FUNCTION "app", _fn_app
+
+    // framework/Support/Json.<arch>.s
+    BLADE_FUNCTION "json_decode", _fn_json_decode
 BLADE_FUNCTIONS_END

@@ -6,6 +6,7 @@
         "php": "^8.2",
         "illuminate/events": "*",
         "illuminate/filesystem": "*",
+        "illuminate/translation": "^13.46",
         "illuminate/view": "*",
         "ramsey/uuid": "^4.10"
     },

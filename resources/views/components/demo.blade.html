@@ -1,0 +1,13 @@
+{{-- One showcase example: the Blade source (the "source" slot, shown as
+     text) next to what this binary rendered (the default slot). --}}
+@props(['title'])
+<section {{ $attributes->merge(['class' => 'demo']) }}>
+    <h2>{{ $title }}</h2>
+    @isset($intro)
+        <p class="muted">{{ $intro }}</p>
+    @endisset
+    <div class="demo-cols">
+        <div class="demo-src"><span class="demo-label">Blade</span><pre><code>{{ $source }}</code></pre></div>
+        <div class="demo-out"><span class="demo-label">Rendered</span>{{ $slot }}</div>
+    </div>
+</section>

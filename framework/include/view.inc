@@ -44,6 +44,11 @@
 .equ OBJ_ATTRS, 2     /* ComponentAttributeBag ($attributes) — b = ARR* (attribute => value) */
 .equ OBJ_SLOT,  3     /* ComponentSlot ($slot, named slots) — b = CSLOT* */
 .equ OBJ_APPEND, 4    /* AppendableAttributeValue ($attributes->prepends(v)) — b = slot* */
+.equ OBJ_ERRORS, 5    /* $errors (ViewErrorBag): the session's flashed validation errors — b unused */
+.equ OBJ_SESSION, 6   /* session() with no arguments: the session store — b unused */
+.equ OBJ_AUTH, 7      /* auth() / auth()->guard(): the session guard — b unused */
+.equ OBJ_APP, 8       /* app(): the application (getLocale ...) — b unused */
+.equ OBJ_TRANSLATOR, 9 /* app('translator') / trans(): the translator — b unused */
 
 //  CSLOT record (a rendered slot), 24 bytes
 .equ CSLOT_PTR,   0   /* trimmed contents */

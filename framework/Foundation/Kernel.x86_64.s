@@ -203,6 +203,7 @@ FN _http_handle
     call _arena_reset
     call _response_reset
     call _view_reset
+    call _session_reset
     mov qword ptr [rip + _route_param_count], 0
     mov qword ptr [rip + _current_route], 0
     mov qword ptr [rip + _req_method_len], 0
@@ -220,6 +221,7 @@ FN _http_handle
     jmp 2f
 1:  call _view_share_defaults
     call _kernel_dispatch
+    call _session_finish                    # Set-Cookie, when the browser needs the id
 2:  mov rdi, rbx
     call _response_send
     inc qword ptr [rip + _requests_served]
@@ -245,18 +247,27 @@ FN _view_share_defaults
     LA rsi, _platform_format
     LSTR rdi, "platform_format"
     call _view_with_cstr
+    LSTR rdi, "errors"                      # ShareErrorsFromSession: the ViewErrorBag
+    mov esi, V_OBJECT
+    mov edx, OBJ_ERRORS
+    xor ecx, ecx
+    call _view_with_value
     call _view_share_mark                   # the above are View::share() data: visible in every view
     LEAVE
 
 # `laravel view:render <view>` — render a view to stdout, outside any request.
 # Used by tests/blade/run.sh; VIEW_PATH can point it at another view root.
 # Exit status 1 when the view is missing or rendering fails (status >= 500).
+# The session has the oracle's fixed CSRF token and the state in
+# $BLADE_STATE (_session_fake).
 FN _view_render_command
     ENTER
     mov rbx, rdi                            # view name (cstr)
     call _arena_reset
     call _response_reset
     call _view_reset
+    call _session_reset
+    call _session_fake
     call _view_share_defaults
     mov rdi, rbx
     call _view
@@ -268,8 +279,10 @@ FN _view_render_command
     setae al
     LEAVE
 
-# Send the request through the middleware pipeline, then the router.
-#   rbx middleware cursor, r12 "URI matched with another method"
+# Send the request through the global middleware, then the router; a
+# matched route runs its group's middleware (_web_middleware: session, CSRF)
+# before the controller.
+#   rbx middleware cursor (then the matched route), r12 "URI matched with another method"
 FN _kernel_dispatch
     ENTER
     LA rbx, _app_middleware
@@ -284,7 +297,11 @@ FN _kernel_dispatch
 2:  call _router_match
     test rax, rax
     jz 3f
-    mov rdi, rax
+    mov rbx, rax
+    call _web_middleware
+    test rax, rax
+    jnz 9f
+    mov rdi, rbx
     call _router_dispatch
     jmp 9f
 3:  mov r12, rdx                            # method mismatch?

@@ -8,7 +8,7 @@
 //
 //    _read _write _open _close _lseek _access
 //    _socket _setsockopt _bind _listen _accept _signal
-//    _time _clock_gettime_nsec_np _localtime_r _getenv
+//    _time _clock_gettime_nsec_np _localtime_r _getenv _random_bytes
 //
 //  Errors come back as -errno rather than -1/errno; every caller only tests
 //  the sign. _localtime_r reports UTC (there is no tz database without libc).
@@ -40,6 +40,7 @@ _environ: .quad 0
 .equ SYS_setsockopt,    54
 .equ SYS_clock_gettime, 228
 .equ SYS_exit_group,    231
+.equ SYS_getrandom,     318
 
 .equ CLOCK_REALTIME,  0
 .equ CLOCK_MONOTONIC, 1
@@ -247,3 +248,27 @@ FN _getenv
     ret
 9:  xor eax, eax
     ret
+
+# ---------------------------------------------------------------------------
+#  long _random_bytes(buf, len) — fill buf from the kernel CSPRNG.
+#  0 on success, -errno on failure (getrandom may return short reads).
+# ---------------------------------------------------------------------------
+FN _random_bytes
+    mov r8, rdi
+    mov r9, rsi
+1:  test r9, r9
+    jz 2f
+    mov rdi, r8
+    mov rsi, r9
+    xor edx, edx
+    mov eax, SYS_getrandom
+    syscall
+    cmp rax, -4                             # -EINTR: retry
+    je 1b
+    test rax, rax
+    js 3f
+    add r8, rax
+    sub r9, rax
+    jmp 1b
+2:  xor eax, eax
+3:  ret

@@ -33,13 +33,19 @@
 │   ├── Foundation/Kernel.*.s   main(), the server loop, HTTP kernel, request log
 │   ├── Http/                   Request, Response, Middleware
 │   ├── Routing/Router.*.s
-│   ├── View/Blade.*.s
-│   └── Support/                Str, Memory, Env
+│   ├── View/                   Blade, Expression, Helpers, Components, Session
+│   ├── Session/Store.*.s       in-memory sessions, CSRF tokens
+│   ├── Validation/Validator.*.s
+│   ├── Auth/Guard.*.s
+│   ├── Translation/            Translator, plural rules
+│   └── Support/                Str, Memory, Env, Value, Json
+├── lang/                       en.json, fr.json (translations)
 ├── public/                     css/, js/, favicon.svg, robots.txt
 ├── resources/views/            *.blade.html
 ├── routes/web.s                (shared)
 ├── storage/framework/          the maintenance-mode flag lives here
 ├── tests/smoke.sh              HTTP smoke tests (./artisan test)
+├── tests/blade/                Blade conformance tests against real Blade
 ├── build/&lt;os&gt;-&lt;arch&gt;/       object files (generated)
 ├── bin/laravel-&lt;os&gt;-&lt;arch&gt;  the application binary (generated)
 ├── .env
@@ -59,17 +65,20 @@
 
 <p><code>framework/Platform</code> is the only place that knows which operating system it runs on. On macOS it just names the platform, because <code>libSystem</code> supplies <code>_read</code>, <code>_socket</code> and the rest. On Linux it supplies those same functions as raw syscalls, plus the <code>_start</code> entry point. Everything above it is the same code on both systems.</p>
 
+<h3>The Lang Directory</h3>
+<p>Translation strings, one JSON file per locale, as in Laravel: <code>lang/fr.json</code> maps each English string to its French version. <code>__()</code>, <code>trans_choice()</code>, <code>@lang</code> and <code>@choice</code> read them; see <a href="/docs/blade#localization">Localization</a>.</p>
+
 <h3>The Public Directory</h3>
 <p>Static assets. If no route matches a <code>GET</code> or <code>HEAD</code> request, the kernel looks for <code>public/{path}</code> and serves it with a content type based on the file extension (<code>.css</code>, <code>.js</code>, <code>.svg</code>, <code>.png</code>, <code>.ico</code>, <code>.txt</code>, <code>.html</code>, <code>.json</code>). Paths that contain <code>..</code> are rejected.</p>
 
 <h3>The Resources Directory</h3>
-<p>Your Blade views. They are read from disk on every request, so you can edit a template and refresh without rebuilding.</p>
+<p>Your Blade views, and anonymous components in <code>resources/views/components</code>. They are read from disk on every request, so you can edit a template and refresh without rebuilding.</p>
 
 <h3>The Routes Directory</h3>
 <p><code>routes/web.s</code> holds the route table. Since it's assembly, adding a route means running <code>make</code> again (<code>./artisan serve</code> does that for you).</p>
 
 <h3>The Storage Directory</h3>
-<p>Only <code>storage/framework/down</code> lives here, the maintenance-mode flag. There are no compiled views, sessions or logs to store.</p>
+<p>Only <code>storage/framework/down</code> lives here, the maintenance-mode flag. There are no compiled views or logs to store, and sessions live in memory.</p>
 
 <h3>The Build and Bin Directories</h3>
 <p><code>make</code> writes one object file per source file to <code>build/&lt;os&gt;-&lt;arch&gt;/</code>, mirroring the source tree, and links them into <code>bin/laravel-&lt;os&gt;-&lt;arch&gt;</code>, so builds for different targets sit side by side. Both are safe to delete; <code>make clean</code> does it for you.</p>

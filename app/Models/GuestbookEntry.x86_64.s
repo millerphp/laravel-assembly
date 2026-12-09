@@ -1,6 +1,6 @@
 # ============================================================================
 #  App\Models\GuestbookEntry — in-memory, newest first, capped at 50 rows.
-#  Each entry owns a fixed 512-byte slot, recycled ring-buffer style.
+#  Each entry owns a fixed GB_SLOT-byte slot, recycled ring-buffer style.
 #  Storage and seed rows: database/tables/guestbook_entries.s
 # ============================================================================
 .include "laravel.inc"
@@ -50,19 +50,19 @@ FN _GuestbookEntry_create
     imul rdx, rdx, GB_SLOT
     LA r14, _gb_slots
     add r14, rdx                            # slot base
-    # name @0, number @64, message @96
+    # name @0, number @GB_OFF_NUMBER, message @GB_OFF_MESSAGE
     mov rdi, r14
     mov rsi, rbx
     mov rdx, r12
     mov ecx, GB_NAME_MAX
     call _gb_copy
-    lea rdi, [r14 + 64]
+    lea rdi, [r14 + GB_OFF_NUMBER]
     mov byte ptr [rdi], 35                  # '#'
     inc rdi
     lea rsi, [r13 + 1]
     call _buf_uint
     mov byte ptr [rax], 0
-    lea rdi, [r14 + 96]
+    lea rdi, [r14 + GB_OFF_MESSAGE]
     mov rsi, qword ptr [rsp]
     mov rdx, qword ptr [rsp + 8]
     mov ecx, GB_MSG_MAX
@@ -91,9 +91,9 @@ FN _GuestbookEntry_create
     dec rcx
     jmp 2b
 3:  mov qword ptr [r8], r14                 # name
-    lea rax, [r14 + 96]
+    lea rax, [r14 + GB_OFF_MESSAGE]
     mov qword ptr [r8 + 8], rax             # message
-    lea rax, [r14 + 64]
+    lea rax, [r14 + GB_OFF_NUMBER]
     mov qword ptr [r8 + 16], rax            # number
     mov rax, qword ptr [r15 + COLL_COUNT]
     inc rax

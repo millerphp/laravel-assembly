@@ -1,0 +1,40 @@
+<p>any={{ $errors->any() ? 'yes' : 'no' }} count={{ $errors->count() }} empty={{ $errors->isEmpty() ? 'y' : 'n' }} notempty={{ $errors->isNotEmpty() ? 'y' : 'n' }}</p>
+<p>has(name)={{ $errors->has('name') ? 1 : 0 }} has(zip)={{ $errors->has('zip') ? 1 : 0 }} has(null)={{ $errors->has(null) ? 1 : 0 }} first(null)={{ $errors->first(null) }}</p>
+<p>first(name)={{ $errors->first('name') }}</p>
+<p>first()={{ $errors->first() }} first(zip)=[{{ $errors->first('zip') }}]</p>
+<p>get(name)={{ implode(' | ', $errors->get('name')) }} get(zip)={{ count($errors->get('zip')) }}</p>
+<ul>
+@foreach($errors->all() as $i => $e)
+    <li>{{ $i }}: {{ $e }}</li>
+@endforeach
+</ul>
+<p>bag={{ $errors->getBag('default')->count() }}</p>
+@error('name')
+    <span class="error">{{ $message }}</span>
+@enderror
+@error('zip')
+    <span>never</span>
+@enderror
+@error('first_name')<em>{{ $message }}</em>@enderror
+[{{ isset($message) ? 'set' : 'unset' }}]
+@php($message = 'outer message')
+@error('email')
+    <span>{{ $message }}</span>
+@enderror
+<p>restored: {{ $message }}</p>
+@php($message = null)
+@error('name')
+    inner: {{ $message }}
+@else
+    no name error
+@enderror
+@error('zip')
+    zip error
+@else
+    no zip error: [{{ $message ?? 'none' }}]
+@enderror
+<p>after: {{ $message ?? 'none' }}</p>
+<input name="name" value="{{ old('name') }}">
+<input name="email" value="{{ old('email', 'fallback') }}">
+<input name="zip" value="{{ old('zip', 'fallback') }}">
+<p>{{ old('zip') === null ? 'null' : 'not null' }} {{ count(old()) }} {{ implode(',', array_keys(old())) }}</p>

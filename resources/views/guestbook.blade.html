@@ -5,20 +5,23 @@
 @section('content')
 <h1>Guestbook</h1>
 
-@if($flash)
-    <div class="alert alert-success">{{ $flash }}</div>
+@if($errors->any())
+    <div class="alert alert-error">Please fix the {{ $errors->count() === 1 ? 'error' : 'errors' }} below.</div>
 @endif
 
-@if($error)
-    <div class="alert alert-error">{{ $error }}</div>
-@endif
-
-<form method="POST" action="/guestbook" class="card form">
+<form method="POST" action="/guestbook" class="card form" novalidate>
+    @csrf
     <label>Name
-        <input type="text" name="name" value="{{ $old_name }}" maxlength="40" placeholder="Taylor">
+        <input type="text" name="name" value="{{ old('name') }}" maxlength="40" placeholder="Taylor" @class(['is-invalid' => $errors->has('name')])>
+        @error('name')
+            <p class="field-error">{{ $message }}</p>
+        @enderror
     </label>
     <label>Message
-        <textarea name="message" rows="3" maxlength="280" placeholder="Say something nice (HTML is escaped)">{{ $old_message }}</textarea>
+        <textarea name="message" rows="3" maxlength="400" placeholder="Say something nice (HTML is escaped)" @class(['is-invalid' => $errors->has('message')])>{{ old('message') }}</textarea>
+        @error('message')
+            <p class="field-error">{{ $message }}</p>
+        @enderror
     </label>
     <button class="btn" type="submit">Sign</button>
 </form>

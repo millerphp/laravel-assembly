@@ -1,0 +1,28 @@
+@auth
+    <p>Signed in as {{ auth()->user()->name }} ({{ auth()->user()->email }}), id {{ auth()->id() }}</p>
+@else
+    <p>Hello, guest</p>
+@endauth
+@guest
+    <a href="/login">Log in</a>
+@endguest
+@auth('web')
+    web guard: in
+@endauth
+@guest('web')
+    web guard: out
+@else
+    web guard: not a guest
+@endguest
+@auth
+    a
+@elseguest
+    b (guest)
+@endauth
+@guest
+    c
+@elseauth
+    d (auth)
+@endguest
+<p>check={{ auth()->check() ? 'y' : 'n' }} guest={{ auth()->guest() ? 'y' : 'n' }} id={{ auth()->id() ?? 'null' }} user={{ auth()->user() === null ? 'null' : auth()->user()->name }}</p>
+<p>{{ auth()->guard()->check() ? 'guard checks' : 'guard says guest' }} {{ auth('web')->guest() ? 'g' : 'u' }}</p>

@@ -1,0 +1,20 @@
+{
+    "Welcome back": "Welcome back",
+    "Hello, :name!": "Hello, :name!",
+    "Shout :name": "HEY :NAME, also :Name",
+    "apples": "{0} No apples|{1} One apple|[2,9] :count apples|[10,*] Lots of apples",
+    "items": "item|items",
+    "guestbook.title": "Sign the guestbook",
+    "Escaped <b>": "Escaped <b>",
+    "ranges": "[*,0] none or less|[1,2] a couple|[3,9] some|[10,*] many",
+    "stars": " {0}  zero  |{ 1 }one|  [2,*]  :count stars ",
+    "mixed": "{0} none|apple|apples",
+    "two": "one :count|many :count",
+    "odd": "{x} braces|[1,2,3] commas|[,5] open|{} empty|rest",
+    "empty": "",
+    "zero": "0",
+    "number": 42,
+    "nothing": null,
+    "unicode": "café 😀 \"quoted\" \/ back\\slash",
+    "7": "a numeric key"
+}

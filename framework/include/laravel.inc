@@ -42,6 +42,9 @@ l_rn_\@: .asciz "\name"
 .macro Route_put uri, ctrl, meth, name=""
     ROUTE_ENTRY PUT, \uri, \ctrl, \meth, \name
 .endm
+.macro Route_patch uri, ctrl, meth, name=""
+    ROUTE_ENTRY PATCH, \uri, \ctrl, \meth, \name
+.endm
 .macro Route_delete uri, ctrl, meth, name=""
     ROUTE_ENTRY DELETE, \uri, \ctrl, \meth, \name
 .endm

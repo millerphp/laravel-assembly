@@ -79,9 +79,11 @@ FN _route_match_uri
 
 # (entry, method_mismatch) _router_match() -> rax, rdx
 #   rbx route entry, r12 "saw a URI match with another method",
-#   r13/r14 param decode cursor/count
+#   r13/r14 param decode cursor/count. Runs after method spoofing: a POST
+#   form's _method field (PUT, PATCH, DELETE) becomes the request method.
 FN _router_match
     ENTER
+    call _request_spoof_method
     LA rbx, _routes
     xor r12d, r12d
 1:  cmp qword ptr [rbx], 0

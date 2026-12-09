@@ -6,10 +6,18 @@
         </a>
         <nav>
             <a href="/docs">Docs</a>
+            <a href="/blade">Blade</a>
             <a href="/posts">Blog</a>
             <a href="/guestbook">Guestbook</a>
             <a href="/about">About</a>
             <a href="/api/status">API</a>
+            @auth
+                <span class="nav-user">{{ auth()->user()->name }}
+                    <form method="POST" action="/logout">@csrf<button type="submit">Log out</button></form>
+                </span>
+            @else
+                <a href="/login">Log in</a>
+            @endauth
         </nav>
     </div>
 </header>

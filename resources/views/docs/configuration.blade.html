@@ -32,7 +32,11 @@ APP_PORT=8000</code></pre>
         <tr><td><code>APP_NAME</code></td><td><code>Laravel</code></td><td>Shared with every view as <code>$app_name</code>, and returned by <code>/api/status</code>.</td></tr>
         <tr><td><code>APP_PORT</code></td><td><code>8000</code></td><td>TCP port to listen on.</td></tr>
         <tr><td><code>APP_HOST</code></td><td><code>127.0.0.1</code></td><td>Set to <code>0.0.0.0</code> to listen on all interfaces. Any other value means loopback.</td></tr>
-        <tr><td><code>APP_ENV</code></td><td>none</td><td>Not used by the framework. Read it yourself with <code>_env</code> if you need it.</td></tr>
+        <tr><td><code>APP_ENV</code></td><td>none</td><td>The environment name that Blade's <code>@env</code> and <code>@production</code> test. Read it yourself with <code>_env</code> for anything else.</td></tr>
+        <tr><td><code>APP_LOCALE</code></td><td><code>en</code></td><td>The locale for <a href="/docs/blade#localization">translations</a>: <code>__()</code> reads <code>lang/&lt;locale&gt;.json</code>.</td></tr>
+        <tr><td><code>APP_FALLBACK_LOCALE</code></td><td>none</td><td>The locale whose lines and plural rules <code>trans_choice()</code> uses when the current locale has no translation for a key. (Laravel's skeleton defaults this to <code>en</code>.)</td></tr>
+        <tr><td><code>LANG_PATH</code></td><td><code>lang</code></td><td>The directory holding the translation files.</td></tr>
+        <tr><td><code>VIEW_PATH</code></td><td><code>resources/views</code></td><td>The view directory. The Blade conformance tests point it at <code>tests/blade/views</code>.</td></tr>
     </tbody>
 </table>
 
@@ -71,8 +75,9 @@ APP_PORT=8000</code></pre>
         <tr><td><code>REQ_CAP</code></td><td>64 KiB</td><td><code>Http/Request.arm64.s</code>, max request size (headers + body)</td></tr>
         <tr><td><code>RES_CAP</code></td><td>2 MiB</td><td><code>Http/Response.arm64.s</code>, max response body</td></tr>
         <tr><td><code>MAX_PARAMS</code></td><td>4</td><td><code>Routing/Router.arm64.s</code>, route parameters per route</td></tr>
-        <tr><td><code>MAX_VARS</code></td><td>64</td><td><code>View/Blade.arm64.s</code>, view variables per request</td></tr>
-        <tr><td><code>MAX_SECTIONS</code></td><td>32</td><td><code>View/Blade.arm64.s</code>, sections per render</td></tr>
+        <tr><td><code>MAX_VARS</code></td><td>2048</td><td><code>include/view.inc</code>, live view variables (all scopes)</td></tr>
+        <tr><td><code>MAX_FILES</code></td><td>128</td><td><code>View/Blade.arm64.s</code>, distinct view files per render</td></tr>
+        <tr><td><code>MAX_ITER</code></td><td>1,000,000</td><td><code>View/Blade.arm64.s</code>, iterations of one Blade loop (a runaway-loop guard)</td></tr>
         <tr><td><code>_recv_timeout</code></td><td>5 s</td><td><code>Foundation/Kernel.arm64.s</code>, socket read timeout</td></tr>
     </tbody>
 </table>

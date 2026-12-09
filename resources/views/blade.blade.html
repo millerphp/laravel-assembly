@@ -1,0 +1,229 @@
+@extends('layouts.app')
+
+@section('title', 'Blade showcase')
+
+@section('content')
+{{-- The Blade showcase: every panel shows a template (left, as text) and what
+     framework/View/*.s rendered from it (right). Route: GET/POST /blade. --}}
+<section class="hero small">
+    <p class="eyebrow">Showcase</p>
+    <h1>{{ __('showcase.title') }}</h1>
+    <p class="lead">
+        Each panel below pairs a piece of Blade with the HTML this
+        {{ $platform_arch }} binary rendered from it, live, on this request.
+        No PHP is involved. The output is checked byte for byte against real
+        Blade by <code>tests/blade/run.sh</code>.
+    </p>
+    <nav class="toc">
+        <a href="#expressions">Echoing data</a>
+        <a href="#control-flow">Control flow and $loop</a>
+        <a href="#attributes">Conditional attributes</a>
+        <a href="#layouts">Layouts, stacks and includes</a>
+        <a href="#components">Components and slots</a>
+        <a href="#forms">Forms, validation and errors</a>
+        <a href="#translations">Translations</a>
+    </nav>
+</section>
+
+<x-demo id="expressions" title="Echoing data">
+    <x-slot:intro>PHP expressions are parsed and evaluated by Expression.s: operators, arrays, string interpolation, the null-coalescing operator and a whitelist of PHP and Str:: functions.</x-slot>
+    <x-slot:source>@verbatim@php
+    $name = 'Ada &lt;Lovelace&gt;';
+    $targets = ['arm64', 'x86-64'];
+@endphp
+&lt;p&gt;Hello, {{ $name }} · {!! '&lt;em&gt;unescaped&lt;/em&gt;' !!}&lt;/p&gt;
+&lt;p&gt;{{ Str::upper(Str::limit('assembly all the way down', 14)) }}&lt;/p&gt;
+&lt;p&gt;{{ implode(' + ', $targets) }} = {{ count($targets) }} targets,
+   {{ number_format(2 ** 20) }} bytes, {{ $missing ?? 'a default' }}&lt;/p&gt;
+&lt;p&gt;{{ "Interpolated: {$targets[0]}" }} · @json(['ok' =&gt; true, 'n' =&gt; 42])&lt;/p&gt;@endverbatim</x-slot>
+@php
+    $name = 'Ada <Lovelace>';
+    $targets = ['arm64', 'x86-64'];
+@endphp
+<p>Hello, {{ $name }} · {!! '<em>unescaped</em>' !!}</p>
+<p>{{ Str::upper(Str::limit('assembly all the way down', 14)) }}</p>
+<p>{{ implode(' + ', $targets) }} = {{ count($targets) }} targets,
+   {{ number_format(2 ** 20) }} bytes, {{ $missing ?? 'a default' }}</p>
+<p>{{ "Interpolated: {$targets[0]}" }} · @json(['ok' => true, 'n' => 42])</p>
+</x-demo>
+
+<x-demo id="control-flow" title="Control flow and $loop">
+    <x-slot:intro>Conditionals, loops with the $loop variable, @@forelse, @@switch, @@break and @@continue behave as they do in Laravel.</x-slot>
+    <x-slot:source>@verbatim&lt;ul&gt;
+@foreach($posts as $post)
+    @continue($loop-&gt;index === 1)
+    &lt;li&gt;{{ $loop-&gt;iteration }}/{{ $loop-&gt;count }}: {{ $post-&gt;title }}
+        @if($loop-&gt;first) &lt;em&gt;(first)&lt;/em&gt; @elseif($loop-&gt;last) &lt;em&gt;(last)&lt;/em&gt; @endif
+    &lt;/li&gt;
+@endforeach
+&lt;/ul&gt;
+@forelse([] as $comment)
+    &lt;p&gt;{{ $comment }}&lt;/p&gt;
+@empty
+    &lt;p&gt;No comments (an empty @@forelse).&lt;/p&gt;
+@endforelse
+@switch(count($posts) % 2)
+    @case(0)
+        &lt;p&gt;An even number of posts.&lt;/p&gt;
+        @break
+    @default
+        &lt;p&gt;An odd number of posts.&lt;/p&gt;
+@endswitch@endverbatim</x-slot>
+<ul>
+@foreach($posts as $post)
+    @continue($loop->index === 1)
+    <li>{{ $loop->iteration }}/{{ $loop->count }}: {{ $post->title }}
+        @if($loop->first) <em>(first)</em> @elseif($loop->last) <em>(last)</em> @endif
+    </li>
+@endforeach
+</ul>
+@forelse([] as $comment)
+    <p>{{ $comment }}</p>
+@empty
+    <p>No comments (an empty @@forelse).</p>
+@endforelse
+@switch(count($posts) % 2)
+    @case(0)
+        <p>An even number of posts.</p>
+        @break
+    @default
+        <p>An odd number of posts.</p>
+@endswitch
+</x-demo>
+
+<x-demo id="attributes" title="Conditional attributes">
+    <x-slot:intro>@@class, @@style, @@checked, @@selected and @@disabled build attributes from conditions.</x-slot>
+    <x-slot:source>@verbatim@php($active = true)
+@php($plan = 'team')
+&lt;p&gt;&lt;span @class(['badge', 'badge-on' =&gt; $active])&gt;active&lt;/span&gt;
+   &lt;span @style(['font-weight: 700' =&gt; $active, 'color: red' =&gt; ! $active])&gt;bold&lt;/span&gt;&lt;/p&gt;
+&lt;p&gt;&lt;label&gt;&lt;input type="checkbox" @checked($active)&gt; checked&lt;/label&gt;
+   &lt;select&gt;
+       &lt;option @selected($plan === 'hobby')&gt;hobby&lt;/option&gt;
+       &lt;option @selected($plan === 'team')&gt;team&lt;/option&gt;
+   &lt;/select&gt;
+   &lt;button type="button" @disabled(! $active)&gt;enabled&lt;/button&gt;&lt;/p&gt;@endverbatim</x-slot>
+@php($active = true)
+@php($plan = 'team')
+<p><span @class(['badge', 'badge-on' => $active])>active</span>
+   <span @style(['font-weight: 700' => $active, 'color: red' => ! $active])>bold</span></p>
+<p><label><input type="checkbox" @checked($active)> checked</label>
+   <select>
+       <option @selected($plan === 'hobby')>hobby</option>
+       <option @selected($plan === 'team')>team</option>
+   </select>
+   <button type="button" @disabled(! $active)>enabled</button></p>
+</x-demo>
+
+<x-demo id="layouts" title="Layouts, stacks and includes">
+    <x-slot:intro>This page @@extends layouts.app and @@push-es a meta tag into its head; partials come in through @@include and @@each.</x-slot>
+    <x-slot:source>@verbatim@push('head')
+    &lt;meta name="description" content="The Blade showcase"&gt;
+@endpush
+&lt;p&gt;Pushed to the layout's head: view the page source.&lt;/p&gt;
+&lt;p&gt;@include('partials.chip', ['label' =&gt; '@include'])
+   @each('partials.chip', ['@each', 'one', 'view', 'per', 'item'], 'label')&lt;/p&gt;
+@foreach([1, 2, 3] as $i)
+    @once
+        &lt;p&gt;@@once: rendered for the first iteration only.&lt;/p&gt;
+    @endonce
+@endforeach@endverbatim</x-slot>
+@push('head')
+    <meta name="description" content="The Blade showcase">
+@endpush
+<p>Pushed to the layout's head: view the page source.</p>
+<p>@include('partials.chip', ['label' => '@include'])
+   @each('partials.chip', ['@each', 'one', 'view', 'per', 'item'], 'label')</p>
+@foreach([1, 2, 3] as $i)
+    @once
+        <p>@@once: rendered for the first iteration only.</p>
+    @endonce
+@endforeach
+</x-demo>
+
+<x-demo id="components" title="Components and slots">
+    <x-slot:intro>Anonymous components (views in components/) with @@props, named slots and attribute merging, and a class component written in assembly (app/View/Components/Greeting).</x-slot>
+    <x-slot:source>@verbatim&lt;x-alert type="success" data-demo="yes"&gt;
+    &lt;x-slot:title&gt;Heads up:&lt;/x-slot&gt;
+    this box is the alert component; its title is a named slot.
+&lt;/x-alert&gt;
+&lt;x-greeting name="Ada" class="muted" /&gt;
+&lt;p&gt;Every panel on this page is a demo component, too.&lt;/p&gt;@endverbatim</x-slot>
+<x-alert type="success" data-demo="yes">
+    <x-slot:title>Heads up:</x-slot>
+    this box is the alert component; its title is a named slot.
+</x-alert>
+<x-greeting name="Ada" class="muted" />
+<p>Every panel on this page is a demo component, too.</p>
+</x-demo>
+
+<x-demo id="forms" title="Forms, validation and errors">
+    <x-slot:intro>POST the form: @@csrf satisfies the CSRF middleware, the validator redirects back with $errors and old input flashed to the session. Choose Enterprise (or leave a field empty) to see the errors.</x-slot>
+    <x-slot:source>@verbatim&lt;form method="POST" action="/blade" class="form" novalidate&gt;
+    @csrf
+    &lt;label&gt;Name
+        &lt;input name="name" value="{{ old('name') }}" @class(['is-invalid' =&gt; $errors-&gt;has('name')])&gt;
+        @error('name') &lt;span class="field-error"&gt;{{ $message }}&lt;/span&gt; @enderror
+    &lt;/label&gt;
+    &lt;label&gt;Email
+        &lt;input name="email" value="{{ old('email') }}" @class(['is-invalid' =&gt; $errors-&gt;has('email')])&gt;
+        @error('email') &lt;span class="field-error"&gt;{{ $message }}&lt;/span&gt; @enderror
+    &lt;/label&gt;
+    &lt;label&gt;Plan
+        &lt;select name="plan"&gt;
+            @foreach(['hobby' =&gt; 'Hobby', 'team' =&gt; 'Team', 'enterprise' =&gt; 'Enterprise'] as $value =&gt; $label)
+                &lt;option value="{{ $value }}" @selected(old('plan') === $value)&gt;{{ $label }}&lt;/option&gt;
+            @endforeach
+        &lt;/select&gt;
+        @error('plan') &lt;span class="field-error"&gt;{{ $message }}&lt;/span&gt; @enderror
+    &lt;/label&gt;
+    &lt;button class="btn" type="submit"&gt;Validate&lt;/button&gt;
+&lt;/form&gt;@endverbatim</x-slot>
+<form method="POST" action="/blade" class="form" novalidate>
+    @csrf
+    <label>Name
+        <input name="name" value="{{ old('name') }}" @class(['is-invalid' => $errors->has('name')])>
+        @error('name') <span class="field-error">{{ $message }}</span> @enderror
+    </label>
+    <label>Email
+        <input name="email" value="{{ old('email') }}" @class(['is-invalid' => $errors->has('email')])>
+        @error('email') <span class="field-error">{{ $message }}</span> @enderror
+    </label>
+    <label>Plan
+        <select name="plan">
+            @foreach(['hobby' => 'Hobby', 'team' => 'Team', 'enterprise' => 'Enterprise'] as $value => $label)
+                <option value="{{ $value }}" @selected(old('plan') === $value)>{{ $label }}</option>
+            @endforeach
+        </select>
+        @error('plan') <span class="field-error">{{ $message }}</span> @enderror
+    </label>
+    <button class="btn" type="submit">Validate</button>
+</form>
+</x-demo>
+
+<x-demo id="translations" title="Translations">
+    <x-slot:intro>Lines come from lang/&lt;locale&gt;.json: replacements (:name, :Name, :NAME), pluralisation with intervals, and an explicit locale.</x-slot>
+    <x-slot:source>@verbatim&lt;p&gt;{{ __('Welcome, :name!', ['name' =&gt; 'ada']) }} / {{ __('Welcome, :name!', ['name' =&gt; 'ada'], 'fr') }}&lt;/p&gt;
+&lt;p&gt;@lang('showcase.shout', ['name' =&gt; 'artisans'])&lt;/p&gt;
+&lt;table&gt;
+    &lt;tr&gt;&lt;th&gt;n&lt;/th&gt;&lt;th&gt;{{ app()-&gt;getLocale() }}&lt;/th&gt;&lt;th&gt;fr&lt;/th&gt;&lt;/tr&gt;
+    @foreach([0, 1, 4, 12] as $n)
+        &lt;tr&gt;&lt;td&gt;{{ $n }}&lt;/td&gt;&lt;td&gt;{{ trans_choice('showcase.posts', $n) }}&lt;/td&gt;
+            &lt;td&gt;{{ trans_choice('showcase.posts', $n, [], 'fr') }}&lt;/td&gt;&lt;/tr&gt;
+    @endforeach
+&lt;/table&gt;
+&lt;p&gt;Two @choice('showcase.binaries', 2), one per CPU. {{ __('Missing keys come back as-is.') }}&lt;/p&gt;@endverbatim</x-slot>
+<p>{{ __('Welcome, :name!', ['name' => 'ada']) }} / {{ __('Welcome, :name!', ['name' => 'ada'], 'fr') }}</p>
+<p>@lang('showcase.shout', ['name' => 'artisans'])</p>
+<table>
+    <tr><th>n</th><th>{{ app()->getLocale() }}</th><th>fr</th></tr>
+    @foreach([0, 1, 4, 12] as $n)
+        <tr><td>{{ $n }}</td><td>{{ trans_choice('showcase.posts', $n) }}</td>
+            <td>{{ trans_choice('showcase.posts', $n, [], 'fr') }}</td></tr>
+    @endforeach
+</table>
+<p>Two @choice('showcase.binaries', 2), one per CPU. {{ __('Missing keys come back as-is.') }}</p>
+</x-demo>
+
+<p class="muted">More: the <a href="/docs/blade">Blade docs page</a> lists what is supported and how it differs from Laravel.</p>
+@endsection

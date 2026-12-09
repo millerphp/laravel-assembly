@@ -1,6 +1,6 @@
 // ============================================================================
 //  database/tables/guestbook_entries.s — storage behind App\Models\GuestbookEntry.
-//  Pure data, shared by every architecture: 50 fixed 512-byte slots, the row
+//  Pure data, shared by every architecture: 50 fixed GB_SLOT-byte slots, the row
 //  pointer table the views iterate, and two seed rows (a DatabaseSeeder).
 // ============================================================================
 .include "laravel.inc"

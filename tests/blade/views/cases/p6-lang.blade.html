@@ -1,0 +1,13 @@
+<p>{{ __('Welcome back') }}</p>
+<p>{{ __('Hello, :name!', ['name' => 'Ada']) }}</p>
+<p>{{ __('Shout :name', ['name' => 'ada']) }}</p>
+<p>{{ __('Not translated, :x', ['x' => 'kept']) }}</p>
+<p>{{ __('guestbook.title') }}</p>
+<p>@lang('Welcome back')</p>
+<p>@lang('Hello, :name!', ['name' => '<i>'])</p>
+<p>{{ __('Escaped <b>') }}</p>
+@foreach([0, 1, 5, 12] as $n)
+<li>{{ trans_choice('apples', $n) }} / @choice('items', $n)</li>
+@endforeach
+<p>{{ trans_choice('Missing|Missings', 2) }}</p>
+<p>{{ app()->getLocale() }}</p>

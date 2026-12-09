@@ -1,6 +1,6 @@
 // ============================================================================
 //  App\Models\GuestbookEntry — in-memory, newest first, capped at 50 rows.
-//  Each entry owns a fixed 512-byte slot, recycled ring-buffer style.
+//  Each entry owns a fixed GB_SLOT-byte slot, recycled ring-buffer style.
 //  Storage and seed rows: database/tables/guestbook_entries.s
 // ============================================================================
 .include "laravel.inc"
@@ -45,19 +45,19 @@ FN _GuestbookEntry_create
     mov x9, #GB_SLOT
     LA x25, _gb_slots
     madd x25, x10, x9, x25          // slot base
-    // name @0, number @64, message @96
+    // name @0, number @GB_OFF_NUMBER, message @GB_OFF_MESSAGE
     mov x0, x25
     mov x1, x19
     mov x2, x20
     mov x3, #GB_NAME_MAX
     bl _gb_copy
-    add x0, x25, #64
+    add x0, x25, #GB_OFF_NUMBER
     mov w9, #35                     // '#'
     strb w9, [x0], #1
     add x1, x24, #1
     bl _buf_uint
     strb wzr, [x0]
-    add x0, x25, #96
+    add x0, x25, #GB_OFF_MESSAGE
     mov x1, x21
     mov x2, x22
     mov x3, #GB_MSG_MAX
@@ -84,9 +84,9 @@ FN _GuestbookEntry_create
     sub x27, x27, #1
     b 2b
 3:  str x25, [x28]                  // name
-    add x9, x25, #96
+    add x9, x25, #GB_OFF_MESSAGE
     str x9, [x28, #8]               // message
-    add x9, x25, #64
+    add x9, x25, #GB_OFF_NUMBER
     str x9, [x28, #16]              // number
     ldr x9, [x26, #COLL_COUNT]
     add x9, x9, #1

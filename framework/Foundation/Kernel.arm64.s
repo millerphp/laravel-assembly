@@ -191,6 +191,7 @@ FN _http_handle
     bl _arena_reset
     bl _response_reset
     bl _view_reset
+    bl _session_reset
     STG xzr, _route_param_count, x9
     STG xzr, _current_route, x9
     STG xzr, _req_method_len, x9
@@ -207,6 +208,7 @@ FN _http_handle
     b 2f
 1:  bl _view_share_defaults
     bl _kernel_dispatch
+    bl _session_finish              // Set-Cookie, when the browser needs the id
 2:  mov x0, x19
     bl _response_send
     LA x9, _requests_served
@@ -236,18 +238,27 @@ FN _view_share_defaults
     LA x1, _platform_format
     LSTR x0, "platform_format"
     bl _view_with_cstr
+    LSTR x0, "errors"               // ShareErrorsFromSession: the ViewErrorBag
+    mov x1, #V_OBJECT
+    mov x2, #OBJ_ERRORS
+    mov x3, #0
+    bl _view_with_value
     bl _view_share_mark             // the above are View::share() data: visible in every view
     LEAVE
 
 // `laravel view:render <view>` — render a view to stdout, outside any request.
 // Used by tests/blade/run.sh; VIEW_PATH can point it at another view root.
 // Exit status 1 when the view is missing or rendering fails (status >= 500).
+// The session has the oracle's fixed CSRF token and the state in
+// $BLADE_STATE (_session_fake).
 FN _view_render_command
     ENTER
     mov x19, x0                     // view name (cstr)
     bl _arena_reset
     bl _response_reset
     bl _view_reset
+    bl _session_reset
+    bl _session_fake
     bl _view_share_defaults
     mov x0, x19
     bl _view
@@ -259,7 +270,9 @@ FN _view_render_command
     cset x0, hs
     LEAVE
 
-// Send the request through the middleware pipeline, then the router.
+// Send the request through the global middleware, then the router; a
+// matched route runs its group's middleware (_web_middleware: session, CSRF)
+// before the controller.
 FN _kernel_dispatch
     ENTER
     LA x19, _app_middleware
@@ -270,6 +283,10 @@ FN _kernel_dispatch
     b 1b
 2:  bl _router_match
     cbz x0, 3f
+    mov x19, x0
+    bl _web_middleware
+    cbnz x0, 9f
+    mov x0, x19
     bl _router_dispatch
     b 9f
 3:  mov x20, x1                     // method mismatch?

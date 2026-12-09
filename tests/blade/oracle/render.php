@@ -8,7 +8,8 @@
  *   php tests/blade/oracle/render.php if-else    one case (also prints it)
  *
  * The environment here must match `laravel view:render` under tests/blade/run.sh:
- * same shared variables, same fixed CSRF token.
+ * same shared variables, same fixed CSRF token, same per-case session state
+ * (tests/blade/state/<case>.tsv, see session.php).
  */
 
 use Illuminate\Container\Container;
@@ -23,6 +24,7 @@ use Illuminate\View\FileViewFinder;
 
 require __DIR__.'/vendor/autoload.php';
 require __DIR__.'/components.php';
+require __DIR__.'/session.php';         // csrf_token(), old(), session(), auth(), per-case state
 
 const TEST_APP_NAME = 'Blade Test';
 const TEST_CSRF_TOKEN = 'TESTTOKEN0000000000000000000000000000000';
@@ -38,10 +40,30 @@ final class OracleApp
     }
 
     /** Blade guesses class components as App\View\Components\<Name> (none exist here). */
+    public function getLocale()
+    {
+        return 'en';
+    }
+
     public function getNamespace()
     {
         return 'App\\';
     }
+}
+
+function __($key = null, $replace = [], $locale = null)
+{
+    return app('translator')->get($key, $replace, $locale);
+}
+
+function trans($key = null, $replace = [], $locale = null)
+{
+    return is_null($key) ? app('translator') : app('translator')->get($key, $replace, $locale);
+}
+
+function trans_choice($key, $number, array $replace = [], $locale = null)
+{
+    return app('translator')->choice($key, $number, $replace, $locale);
 }
 
 function app($abstract = null)
@@ -76,6 +98,10 @@ $container->instance(\Illuminate\Contracts\View\Factory::class, $factory);
 $container->instance('view', $factory);
 $container->instance('blade.compiler', $compiler);
 $container->instance(\Illuminate\Contracts\Foundation\Application::class, app());
+// Translations: JSON files only (tests/blade/lang/<locale>.json), locale "en".
+$translator = new \Illuminate\Translation\Translator(
+    new \Illuminate\Translation\FileLoader($files, __DIR__.'/../lang'), 'en');
+$container->instance('translator', $translator);
 $compiler->anonymousComponentPath($views.'/components');
 $compiler->component('dynamic-component', \Illuminate\View\DynamicComponent::class);
 // Class components (x-dynamic-component) compile inline views into config('view.compiled').
@@ -100,6 +126,7 @@ foreach ($cases as $path) {
     if ($only !== null && $name !== $only) {
         continue;
     }
+    $factory->share('errors', OracleState::load($root.'/state', $name));   // tests/blade/state/<case>.tsv
     $html = $factory->make('cases.'.$name)->render();
     $factory->flushState();
     file_put_contents("$out/$name.html", $html);

@@ -6,6 +6,8 @@
 .equ RES_CAP, 0x200000              // 2 MiB body
 BSS _res_body, RES_CAP, 4
 BSS _res_hdr, 8192, 4
+.equ RES_EXTRA_CAP, 2048            // headers added with _response_header
+BSS _res_extra, RES_EXTRA_CAP, 4
 
 SECTION_DATA
 .p2align 3
@@ -15,6 +17,7 @@ _res_len:     .quad 0
 _res_ctype:   .quad 0
 _res_loc:     .quad 0
 _res_loc_len: .quad 0
+_res_extra_len: .quad 0
 
 SECTION_CSTRING
 l_ctype_html: .asciz "text/html; charset=UTF-8"
@@ -26,6 +29,7 @@ FN _response_reset
     STG xzr, _res_len, x10
     STG xzr, _res_loc, x10
     STG xzr, _res_loc_len, x10
+    STG xzr, _res_extra_len, x10
     LA x9, l_ctype_html
     STG x9, _res_ctype, x10
     ret
@@ -198,13 +202,20 @@ FN _status_text
 2:  LSTR x0, "Unknown"
     ret
 
-// void _redirect(ptr, len, code) — RedirectResponse
+// void _redirect(ptr, len, code) — RedirectResponse. The Location must fit
+// the header buffer (_res_hdr): a longer one is a 400 instead.
+.equ LOCATION_MAX, 4096
 FN _redirect
     ENTER
     mov x19, x0
     mov x20, x1
     mov x21, x2
-    bl _arena_dup
+    cmp x20, #LOCATION_MAX
+    b.ls 1f
+    mov x0, #400
+    bl _abort
+    LEAVE
+1:  bl _arena_dup
     STG x0, _res_loc, x9
     STG x1, _res_loc_len, x9
     STG x21, _res_status, x9
@@ -232,6 +243,85 @@ FN _redirect_to
     ldr x19, [sp, #16]
     ldp x29, x30, [sp], #32
     ret
+
+// bool _response_header(name_cstr, value_ptr, value_len) — add "Name: value".
+// Refused (0) when the value holds CR/LF (header injection) or won't fit.
+FN _response_header
+    ENTER
+    mov x19, x0
+    mov x20, x1
+    mov x21, x2
+    mov x9, #0
+1:  cmp x9, x21
+    b.hs 2f
+    ldrb w10, [x20, x9]
+    cmp w10, #13
+    b.eq 8f
+    cmp w10, #10
+    b.eq 8f
+    add x9, x9, #1
+    b 1b
+2:  bl _str_len
+    LDG x22, _res_extra_len
+    add x9, x22, x0
+    add x9, x9, x21
+    add x9, x9, #4                  // ": " + CRLF
+    cmp x9, #RES_EXTRA_CAP
+    b.hi 8f
+    LA x23, _res_extra
+    add x0, x23, x22
+    mov x1, x19
+    bl _buf_cstr
+    mov w9, #58
+    strb w9, [x0], #1
+    mov w9, #32
+    strb w9, [x0], #1
+    mov x1, x20
+    mov x2, x21
+    bl _mem_copy
+    mov w9, #13
+    strb w9, [x0], #1
+    mov w9, #10
+    strb w9, [x0], #1
+    sub x9, x0, x23
+    STG x9, _res_extra_len, x10
+    mov x0, #1
+    LEAVE
+8:  mov x0, #0
+    LEAVE
+
+// bool _response_cookie(name_cstr, value_ptr, value_len) — Set-Cookie with
+// the session cookie's attributes: Path=/; HttpOnly; SameSite=Lax
+FN _response_cookie
+    ENTER
+    sub sp, sp, #256
+    mov x19, x0
+    mov x20, x1
+    mov x21, x2
+    bl _str_len
+    add x9, x0, x21
+    cmp x9, #200
+    b.hi 8f
+    mov x0, sp
+    mov x1, x19
+    bl _buf_cstr
+    mov w9, #61
+    strb w9, [x0], #1
+    mov x1, x20
+    mov x2, x21
+    bl _mem_copy
+    LSTR x1, "; path=/; httponly; samesite=lax"
+    bl _buf_cstr
+    mov x9, sp
+    sub x2, x0, x9
+    mov x1, sp
+    LSTR x0, "Set-Cookie"
+    bl _response_header
+    add sp, sp, #256
+    LEAVE
+8:  mov x0, #0
+    add sp, sp, #256
+    LEAVE
 
 // void _response_json() — switch content type to JSON
 FN _response_json
@@ -314,7 +404,10 @@ FN _response_send
     bl _mem_copy
     LSTR x1, "\r\n"
     bl _buf_cstr
-1:  LSTR x1, "X-Powered-By: Laravel/Assembly (arm64)\r\nX-Frame-Options: SAMEORIGIN\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n"
+1:  LA x1, _res_extra
+    LDG x2, _res_extra_len
+    bl _mem_copy
+    LSTR x1, "X-Powered-By: Laravel/Assembly (arm64)\r\nX-Frame-Options: SAMEORIGIN\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n"
     bl _buf_cstr
     sub x2, x0, x20
     mov x1, x20

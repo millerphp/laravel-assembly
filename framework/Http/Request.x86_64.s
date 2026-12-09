@@ -237,3 +237,154 @@ FN _request_input
     mov rsi, rdx
     call _trim
     LEAVE
+
+# (ptr, len) _request_header(needle_cstr) — a header's value, trimmed.
+# needle is "\n" + the lower-case name + ":", e.g. "\nreferer:". ptr = 0
+# when absent. Values point into the request buffer.
+#   rbx _req_buf, r12 header block length, r13 needle, r14 needle length
+FN _request_header
+    ENTER
+    mov r13, rdi
+    call _str_len
+    mov r14, rax                            # needle length
+    LA rbx, _req_buf
+    LDG r12, _req_hdr_end
+    mov rdi, rbx
+    mov rsi, r12
+    mov rdx, r13
+    call _mem_find_ci
+    test rax, rax
+    js 8f
+    add rax, r14
+    lea rdi, [rbx + rax]                    # value start
+    lea r8, [rbx + r12]                     # header block end
+1:  cmp rdi, r8                             # skip blanks
+    jae 8f
+    movzx eax, byte ptr [rdi]
+    cmp eax, 32
+    je 2f
+    cmp eax, 9
+    jne 3f
+2:  inc rdi
+    jmp 1b
+3:  mov rsi, rdi                            # find end of line
+4:  cmp rsi, r8
+    jae 5f
+    movzx eax, byte ptr [rsi]
+    cmp eax, 13
+    je 5f
+    cmp eax, 10
+    je 5f
+    inc rsi
+    jmp 4b
+5:  sub rsi, rdi
+    call _trim
+    LEAVE
+8:  xor eax, eax
+    xor edx, edx
+    LEAVE
+
+# (ptr, len) _request_cookie(name_cstr) — $request->cookie('name'), raw.
+# ptr = 0 when absent.
+#   rbx cursor, r12 end, r13 name, r14 segment len, r15 name len
+FN _request_cookie
+    ENTER
+    mov r13, rdi
+    LSTR rdi, "\ncookie:"
+    call _request_header
+    test rax, rax
+    jz 8f
+    mov rbx, rax                            # cursor
+    lea r12, [rax + rdx]                    # end
+1:  cmp rbx, r12
+    jae 8f
+    movzx eax, byte ptr [rbx]               # skip "; " separators
+    cmp eax, 32
+    je 2f
+    cmp eax, 59
+    jne 3f
+2:  inc rbx
+    jmp 1b
+3:  mov rdi, rbx                            # segment = up to ';'
+    mov rsi, r12
+    sub rsi, rbx
+    mov edx, 59
+    call _mem_chr
+    mov r14, r12
+    sub r14, rbx
+    test rax, rax
+    cmovns r14, rax
+    mov rdi, rbx                            # name = up to '='
+    mov rsi, r14
+    mov edx, 61
+    call _mem_chr
+    test rax, rax
+    js 5f
+    mov r15, rax
+    mov rdi, rbx
+    mov rsi, r15
+    mov rdx, r13
+    call _slice_eq_cstr
+    test rax, rax
+    jz 5f
+    lea rdi, [rbx + r15 + 1]
+    mov rsi, r14
+    sub rsi, r15
+    dec rsi
+    call _trim
+    LEAVE
+5:  add rbx, r14
+    jmp 1b
+8:  xor eax, eax
+    xor edx, edx
+    LEAVE
+
+# void _request_spoof_method() — a POST form's _method field (PUT, PATCH or
+# DELETE, any case) becomes the request method, as Request::getMethod() does
+#   rbx value ptr, r12 value len, r13 table cursor, r14 candidate, r15 its len
+FN _request_spoof_method
+    ENTER
+    LSTR rdi, "POST"
+    call _request_method_is
+    test rax, rax
+    jz 9f
+    LDG rdi, _req_body
+    LDG rsi, _req_body_len
+    LSTR rdx, "_method"
+    call _form_lookup
+    test rcx, rcx
+    jz 9f
+    mov rbx, rax
+    mov r12, rdx
+    LA r13, l_spoofable
+1:  mov r14, qword ptr [r13]
+    add r13, 8
+    test r14, r14
+    jz 9f
+    mov rdi, r14
+    call _str_len
+    cmp rax, r12
+    jne 1b
+    mov r15, rax                            # ASCII case-insensitive compare
+    xor ecx, ecx
+2:  cmp rcx, r15
+    jae 3f
+    movzx eax, byte ptr [rbx + rcx]
+    movzx edx, byte ptr [r14 + rcx]
+    or eax, 0x20
+    or edx, 0x20
+    cmp eax, edx
+    jne 1b
+    inc rcx
+    jmp 2b
+3:  STG r14, _req_method
+    STG r15, _req_method_len
+9:  LEAVE
+
+SECTION_CSTRING
+l_m_put:    .asciz "PUT"
+l_m_patch:  .asciz "PATCH"
+l_m_delete: .asciz "DELETE"
+SECTION_CONST
+.p2align 3
+l_spoofable: .quad l_m_put, l_m_patch, l_m_delete, 0

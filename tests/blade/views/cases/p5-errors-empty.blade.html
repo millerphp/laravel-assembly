@@ -1,0 +1,10 @@
+<p>{{ $errors->any() ? 'errors' : 'no errors' }} {{ $errors->count() }} [{{ $errors->first('name') }}] {{ count($errors->all()) }}</p>
+@error('name')
+    <span>{{ $message }}</span>
+@enderror
+@if($errors->has('name'))
+    has
+@else
+    hasn't
+@endif
+<input value="{{ old('name') }}"> {{ old('name', 'default') }} {{ count(old()) }}

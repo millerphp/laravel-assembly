@@ -6,11 +6,15 @@
     <title>@yield('title', 'Home') · {{ $app_name }}</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="/css/app.css">
+    @stack('head')
 </head>
 <body>
     @include('partials.nav')
 
     <main class="container @yield('main_class')">
+        @session('status')
+            <div class="alert alert-success">{{ $value }}</div>
+        @endsession
         @yield('content')
     </main>
 

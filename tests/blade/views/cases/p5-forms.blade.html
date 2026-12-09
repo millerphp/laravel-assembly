@@ -1,0 +1,14 @@
+<form method="POST" action="/x">
+    @csrf
+    @method('PUT')
+    <span>{{ csrf_token() }}</span>
+    {{ csrf_field() }}
+    {!! method_field('DELETE') !!}
+    {{ method_field('PATCH') }}
+    <i>@method("delete")</i>
+    <b>@csrf</b>
+    {{ strlen(csrf_token()) }} {{ session()->token() === csrf_token() ? 'same' : 'different' }}
+</form>
+@php($verb = 'PATCH')
+@method($verb)
+mail@csrf.example stays text

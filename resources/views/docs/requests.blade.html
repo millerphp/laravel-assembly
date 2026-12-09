@@ -15,7 +15,7 @@
     <tbody>
         <tr><td><code>_req_method</code>, <code>_req_method_len</code></td><td><code>GET</code>, <code>POST</code>, …</td><td><code>$request->method()</code></td></tr>
         <tr><td><code>_req_path</code>, <code>_req_path_len</code></td><td><code>/posts/hello-world</code> (raw, not decoded)</td><td><code>$request->getPathInfo()</code></td></tr>
-        <tr><td><code>_req_query</code>, <code>_req_query_len</code></td><td><code>signed=1&amp;page=2</code> (without the <code>?</code>)</td><td><code>$request->getQueryString()</code></td></tr>
+        <tr><td><code>_req_query</code>, <code>_req_query_len</code></td><td><code>sort=new&amp;page=2</code> (without the <code>?</code>)</td><td><code>$request->getQueryString()</code></td></tr>
         <tr><td><code>_req_body</code>, <code>_req_body_len</code></td><td>the raw request body</td><td><code>$request->getContent()</code></td></tr>
         <tr><td><code>_req_is_head</code></td><td><code>1</code> for <code>HEAD</code> requests</td><td><code>$request->isMethod('HEAD')</code></td></tr>
     </tbody>
@@ -52,67 +52,46 @@
 
 <h2>Validation</h2>
 
-<p>There's no <code>$request->validate()</code>. Validation is a series of compare-and-branch steps. Here is the demo's <code>GuestbookController@store</code>, which follows the Laravel pattern: validate, re-render with errors and old input if validation fails, and otherwise save and redirect.</p>
+<p><code>$request-&gt;validate()</code> is <code>_validate</code> (<code>framework/Validation/Validator.arm64.s</code>). It takes a table of field and rule strings and supports <code>required</code>, <code>max:N</code>, <code>min:N</code>, <code>email</code> and <code>in:a,b</code>, with Laravel's English messages. Here is the demo's <code>GuestbookController@store</code>:</p>
 
 <pre><code class="language-asm">// POST /guestbook
-//   $request-&gt;validate(['name' =&gt; 'required|max:40', 'message' =&gt; 'required|max:280'])
 FN _GuestbookController_store
     ENTER
-    LSTR x0, "name"
-    bl _request_input
-    mov x19, x0
-    mov x20, x1
-    LSTR x0, "message"
-    bl _request_input
-    mov x21, x0
-    mov x22, x1
+    LA x0, l_rules
+    bl _validate                    // $request-&gt;validate([...])
+    cbz x0, 9f                      // failed: already redirected back
+    ...                             // GuestbookEntry::create($validated)
+    LSTR x0, "status"
+    LSTR x1, "Thanks for signing the guestbook!"
+    bl _session_flash_cstr          // -&gt;with('status', ...)
+    LSTR x0, "/guestbook"
+    mov x1, #10
+    mov x2, #303
+    bl _redirect                    // Post/Redirect/Get
+9:  LEAVE
 
-    LSTR x23, "The name field is required."
-    cbz x20, 5f
-    LSTR x23, "The name field must not be greater than 40 characters."
-    cmp x20, #40
-    b.hi 5f
-    LSTR x23, "The message field is required."
-    cbz x22, 5f
-    LSTR x23, "The message field must not be greater than 280 characters."
-    cmp x22, #280
-    b.hi 5f
+SECTION_CSTRING
+f_name:    .asciz "name"
+r_name:    .asciz "required|max:40"
+f_message: .asciz "message"
+r_message: .asciz "required|max:400"
+SECTION_CONST
+.p2align 3
+l_rules: .quad f_name, r_name, f_message, r_message, 0</code></pre>
 
-    // valid: GuestbookEntry::create($validated)
-    mov x0, x19
-    mov x1, x20
-    mov x2, x21
-    mov x3, x22
-    bl _GuestbookEntry_create
-    LSTR x0, "/guestbook?signed=1"
-    mov x1, #19                     // length of that URL
-    mov x2, #303                    // See Other
-    bl _redirect
-    LEAVE
+<p>When validation fails, the errors and the old input are flashed to the session and the response is a <code>303</code> back to the form (the <code>Referer</code>, if it is this site). The form then reads them on the next request, as in Laravel:</p>
 
-    // invalid: re-render with the error and old() input, 422
-5:  mov x0, #422
-    bl _response_status
-    WITH_CSTR "error", x23
-    LSTR x0, "old_name"
-    mov x1, x19
-    mov x2, x20
-    bl _view_with
-    ...
-    VIEW "guestbook"
-    LEAVE</code></pre>
-
-<p>The template then shows the error and repopulates the form:</p>
-
-<pre><code class="language-blade">@if($error)
-    &lt;div class="alert alert-error"&gt;{{ $error }}&lt;/div&gt;
-@endif
-
-&lt;input type="text" name="name" value="{{ $old_name }}"&gt;</code></pre>
+<pre><code class="language-blade">&lt;form method="POST" action="/guestbook"&gt;
+    @csrf
+    &lt;input type="text" name="name" value="{{ old('name') }}"&gt;
+    @error('name')
+        &lt;p class="field-error"&gt;{{ $message }}&lt;/p&gt;
+    @enderror
+&lt;/form&gt;</code></pre>
 
 <div class="callout note">
     <strong>Note</strong>
-    <p>Lengths are counted in bytes, not characters, so <code>max:40</code> means 40 bytes. <code>"é"</code> takes two of them. There are no sessions, which means no flashed errors across redirects. That's why the error page is rendered directly with a <code>422</code>. The success message gets through the redirect in the query string (<code>?signed=1</code>).</p>
+    <p>Lengths are counted in UTF-8 characters, like Laravel's <code>mb_strlen</code>. Every <code>POST</code>, <code>PUT</code>, <code>PATCH</code> and <code>DELETE</code> needs the session's CSRF token (<code>@csrf</code>); without it the answer is <code>419 Page Expired</code>.</p>
 </div>
 
 <h2>Limits</h2>

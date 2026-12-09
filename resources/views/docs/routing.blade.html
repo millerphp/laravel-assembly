@@ -32,11 +32,12 @@ ROUTES_END</code></pre>
 <pre><code class="language-asm">Route_get    "/uri", Controller, action, "name"
 Route_post   "/uri", Controller, action, "name"
 Route_put    "/uri", Controller, action, "name"
+Route_patch  "/uri", Controller, action, "name"
 Route_delete "/uri", Controller, action, "name"</code></pre>
 
 <div class="callout note">
     <strong>Note</strong>
-    <p>HTML forms can only send <code>GET</code> and <code>POST</code>, and there's no <code>@method('PUT')</code> spoofing. <code>Route_put</code> and <code>Route_delete</code> are for API clients that send those verbs directly.</p>
+    <p>HTML forms can only send <code>GET</code> and <code>POST</code>. As in Laravel, a <code>POST</code> form with a <code>_method</code> field (<code>@method('PUT')</code> in Blade) is routed as <code>PUT</code>, <code>PATCH</code> or <code>DELETE</code>. Like every state-changing request it needs the CSRF token (<code>@csrf</code>).</p>
 </div>
 
 <h3 id="the-route-table">The Route Table</h3>

@@ -1,0 +1,42 @@
+{{-- intervals, wildcards, whitespace, stripped conditions --}}
+@foreach([-1, 0, 1, 2, 3, 9, 10, 11] as $n)
+<li>{{ $n }}: {{ trans_choice('ranges', $n) }}|{{ trans_choice('stars', $n) }}|{{ trans_choice('mixed', $n) }}|{{ trans_choice('two', $n) }}|{{ trans_choice('odd', $n) }}</li>
+@endforeach
+<p>{{ trans_choice('two', '1') }} / {{ trans_choice('two', '-1') }} / {{ trans_choice('two', 'abc') }} / {{ trans_choice('two', [1, 2, 3]) }}</p>
+<p>{{ trans_choice('two', 3, ['count' => 'three']) }} / {{ trans_choice('two', 3, ['count' => null]) }} / {{ trans_choice(':n thing|:n things', 2, ['n' => 'two']) }}</p>
+<p>{{ trans_choice('items', 5, [], 'xx') }} / {{ trans_choice('items', 0, [], 'fr') }} / {{ trans_choice('items', 2, [], 'fr') }} / {{ trans_choice('apples', 1, [], 'fr') }} / {{ trans_choice('apples', 5, [], 'fr') }}</p>
+{{-- replacements: longest first, no rescanning, later duplicates win --}}
+<p>{{ __(':a :ab :abc :', ['a' => '1', 'ab' => '2']) }}</p>
+<p>{{ __(':x and :y', ['x' => ':y', 'y' => 'Y']) }}</p>
+<p>{{ __(':Name/:NAME/:name', ['Name' => 'bob', 'name' => 'al']) }}</p>
+<p>{{ __(':name :Name :NAME :names :nam', ['name' => 'ada lovelace', 'names' => 'ADA LIST']) }}</p>
+<p>{{ __(':0 and :1', ['zero', 'one']) }} / {{ __(':n', ['n' => 5]) }} / {{ __(':t:f', ['t' => true, 'f' => false]) }}</p>
+{{-- escaping --}}
+<p>{{ __('Hello, :name!', ['name' => '<b>x</b>']) }}</p>
+<p>{!! __('Hello, :name!', ['name' => '<b>x</b>']) !!}</p>
+<p>@lang('Hello, :name!', ['name' => '<b>x</b>'])</p>
+<p>@choice('two', 2, ['count' => '<i>'])</p>
+{{-- odd lines and keys --}}
+<p>[{{ __('empty') }}] [{{ __('zero') }}] [{{ __('number') }}] [{{ __('nothing') }}] [{{ __('7') }}]</p>
+<p>{{ __('unicode') }}</p>
+<p>{{ __('Welcome back', [], 'fr') }} / {{ __('Hello, :name!', ['name' => 'Ada'], 'fr') }} / {{ __('apples', [], 'fr') }} / {{ __('Welcome back', [], 'xx') }}</p>
+<p>{{ trans('Welcome back') }} / {{ trans('Hello, :name!', ['name' => 'Bo']) }} / {{ app('translator')->get('items') }} / {{ app('translator')->choice('items', 1) }}</p>
+<p>{{ app('translator')->has('apples') ? 'yes' : 'no' }} {{ app('translator')->has('nope') ? 'yes' : 'no' }} {{ app('translator')->has('nothing') ? 'yes' : 'no' }} {{ app()->getLocale() }}</p>
+{{-- translation blocks --}}
+@lang
+    Welcome back
+@endlang
+@lang(['name' => 'Ada'])
+Hello, :name!
+@endlang
+<p>@lang('Shout :name', ['name' => 'grace'])</p>
+{{-- json_decode (the translator's JSON reader) --}}
+@php
+$j = json_decode(' {"a": 1, "b": [true, false, null, "xé😀\n"], "c": {"d": "e", "": -9223372036854775808}, "7": "seven"} ', true);
+$o = json_decode('{"a":{"b":[1,{"c":"deep"}]},"e":{}}');
+@endphp
+<p>{{ count($j) }} {{ $j['a'] }} {{ json_encode($j['b']) }} {{ $j['c']['d'] }} {{ $j['c'][''] }} {{ $j[7] }} {{ json_encode($j) }}</p>
+<p>{{ $o->a->b[1]->c }} {{ json_encode($o) }} {{ json_encode(json_decode('[]')) }} {{ json_encode(json_decode('{}', true)) }}</p>
+@foreach(['', '[1,]', '{"a" 1}', '"\ud800"', '"\udc00x"', 'tru', '01', '"a\u0000b"', '[1] x', ' "s" ', '-0', 'null', '"\t"'] as $bad)
+<li>{{ json_encode(json_decode($bad)) }}</li>
+@endforeach

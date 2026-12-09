@@ -71,9 +71,11 @@ FN _route_match_uri
 9:  mov x0, #0
     ret
 
-// (entry, method_mismatch) _router_match()
+// (entry, method_mismatch) _router_match() — after method spoofing: a POST
+// form's _method field (PUT, PATCH, DELETE) becomes the request method
 FN _router_match
     ENTER
+    bl _request_spoof_method
     LA x19, _routes
     mov x20, #0                     // saw a URI match with another method
 1:  ldr x0, [x19]

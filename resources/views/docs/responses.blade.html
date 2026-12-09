@@ -75,8 +75,8 @@ j_name: .asciz ",\"app\":"</code></pre>
     bl _redirect_to                 // redirect('/dashboard'), 302
 
     // or choose the status yourself, given a (ptr, len) slice:
-    LSTR x0, "/guestbook?signed=1"
-    mov x1, #19
+    LSTR x0, "/guestbook"
+    mov x1, #10
     mov x2, #303
     bl _redirect                    // redirect(...)-&gt;setStatusCode(303)</code></pre>
 
@@ -94,7 +94,7 @@ X-Frame-Options: SAMEORIGIN
 X-Content-Type-Options: nosniff
 Connection: close</code></pre>
 
-<p>You can set the status, <code>Content-Type</code> and <code>Location</code>. There's no API for custom headers yet; <code>_response_send</code> in <code>Http/Response.arm64.s</code> is the place to add one.</p>
+<p>You can set the status, <code>Content-Type</code> and <code>Location</code>, and add headers with <code>_response_header(name_cstr, value_ptr, value_len)</code> (a value containing CR or LF is refused). <code>_response_cookie(name_cstr, value_ptr, value_len)</code> adds a <code>Set-Cookie</code> with <code>path=/; httponly; samesite=lax</code>; the session cookie is set that way.</p>
 
 <h2>HEAD Requests</h2>
 

@@ -55,6 +55,8 @@
         <tr><td><code>_view_with_uint(name, n)</code></td><td>a number, formatted as a string</td><td><code>{{ $count }}</code></td></tr>
         <tr><td><code>_view_with_collection(name, table)</code></td><td>a <a href="/docs/models">collection</a></td><td><code>@foreach($posts as $post)</code>, <code>count($posts)</code></td></tr>
         <tr><td><code>_view_with_row(name, table, row)</code></td><td>a single model</td><td><code>{{ $post->title }}</code></td></tr>
+        <tr><td><code>_view_with_int(name, n)</code>, <code>_view_with_bool(name, b)</code></td><td>a PHP <code>int</code> / <code>bool</code></td><td><code>@if($count &gt; 1)</code></td></tr>
+        <tr><td><code>_view_with_value(name, t, a, b)</code></td><td>any engine value (an array, say)</td><td><code>{{ $tags[0] }}</code></td></tr>
     </tbody>
 </table>
 
@@ -67,9 +69,9 @@
 
 <h2>Sharing Data With All Views</h2>
 
-<p>Laravel uses <code>View::share()</code> for this. Here, the kernel binds <code>$app_name</code> at the start of every request in <code>_http_handle</code>, so you can add your own shared data there:</p>
+<p>Laravel uses <code>View::share()</code> for this. Here, the kernel binds <code>$app_name</code>, <code>$errors</code> and the platform variables at the start of every request in <code>_view_share_defaults</code>, so you can add your own shared data there. The <code>_view_share_mark</code> call at its end makes everything bound so far visible in components and <code>@each</code> items too, which otherwise only see their own data:</p>
 
-<pre><code class="language-asm">    // framework/Foundation/Kernel.arm64.s, _http_handle
+<pre><code class="language-asm">    // framework/Foundation/Kernel.arm64.s, _view_share_defaults
     LSTR x0, "APP_NAME"
     LSTR x1, "Laravel"
     bl _env_or

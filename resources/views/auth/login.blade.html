@@ -1,0 +1,26 @@
+@extends('layouts.app')
+
+@section('title', 'Log in')
+
+@section('content')
+<h1>Log in</h1>
+
+<p class="muted">This is a demo: the only account is <code>demo@example.com</code> with the password <code>password</code>.</p>
+
+<form method="POST" action="/login" class="card form" novalidate>
+    @csrf
+    <label>Email
+        <input type="email" name="email" value="{{ old('email') }}" autocomplete="username" @class(['is-invalid' => $errors->has('email')])>
+        @error('email')
+            <p class="field-error">{{ $message }}</p>
+        @enderror
+    </label>
+    <label>Password
+        <input type="password" name="password" autocomplete="current-password" @class(['is-invalid' => $errors->has('password')])>
+        @error('password')
+            <p class="field-error">{{ $message }}</p>
+        @enderror
+    </label>
+    <button class="btn" type="submit">Log in</button>
+</form>
+@endsection

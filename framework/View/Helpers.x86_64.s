@@ -395,11 +395,52 @@ h_methods:
     .quad OBJ_SLOT, hm_is_empty, _sm_is_empty
     .quad OBJ_SLOT, hm_is_not_empty, _sm_is_not_empty
     .quad OBJ_SLOT, hm_to_html, _sm_to_html
+    # $errors (ViewErrorBag) — handlers in Session.x86_64.s
+    .quad OBJ_ERRORS, hm_has, _em_has
+    .quad OBJ_ERRORS, hm_any, _em_any
+    .quad OBJ_ERRORS, hm_first, _em_first
+    .quad OBJ_ERRORS, hm_get, _em_get
+    .quad OBJ_ERRORS, hm_all, _em_all
+    .quad OBJ_ERRORS, hm_count, _em_count
+    .quad OBJ_ERRORS, hm_is_empty, _em_is_empty
+    .quad OBJ_ERRORS, hm_is_not_empty, _em_is_not_empty
+    .quad OBJ_ERRORS, hm_get_bag, _em_get_bag
+    # session() — Session.x86_64.s
+    .quad OBJ_SESSION, hm_get, _ssm_get
+    .quad OBJ_SESSION, hm_has, _ssm_has
+    .quad OBJ_SESSION, hm_token, _ssm_token
+    # auth() — Auth/Guard.x86_64.s
+    .quad OBJ_AUTH, hm_check, _aum_check
+    .quad OBJ_AUTH, hm_guest, _aum_guest
+    .quad OBJ_AUTH, hm_id, _aum_id
+    .quad OBJ_AUTH, hm_user, _aum_user
+    .quad OBJ_AUTH, hm_guard, _aum_guard
+    # app(), app('translator') — Translation/Translator.x86_64.s
+    .quad OBJ_APP, hm_get_locale, _apm_get_locale
+    .quad OBJ_APP, hm_current_locale, _apm_get_locale
+    .quad OBJ_APP, hm_is_locale, _apm_is_locale
+    .quad OBJ_TRANSLATOR, hm_get, _tm_get
+    .quad OBJ_TRANSLATOR, hm_choice, _tm_choice
+    .quad OBJ_TRANSLATOR, hm_has, _tm_has
+    .quad OBJ_TRANSLATOR, hm_get_locale, _apm_get_locale
     .quad 0, 0, 0
 
 SECTION_CSTRING
 hp_attributes:       .asciz "attributes"
 hm_merge:             .asciz "merge"
+hm_any:               .asciz "any"
+hm_count:             .asciz "count"
+hm_get_bag:           .asciz "getbag"
+hm_token:             .asciz "token"
+hm_check:             .asciz "check"
+hm_guest:             .asciz "guest"
+hm_id:                .asciz "id"
+hm_user:              .asciz "user"
+hm_guard:             .asciz "guard"
+hm_get_locale:        .asciz "getlocale"
+hm_current_locale:    .asciz "currentlocale"
+hm_is_locale:         .asciz "islocale"
+hm_choice:            .asciz "choice"
 hm_class:             .asciz "class"
 hm_style:             .asciz "style"
 hm_only:              .asciz "only"

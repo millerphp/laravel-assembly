@@ -17,6 +17,9 @@ BIN=${BIN:-$(make -s bin-path)}
 export VIEW_PATH=tests/blade/views
 export APP_NAME="Blade Test"
 export APP_ENV=testing
+export APP_LOCALE=en
+export LANG_PATH=tests/blade/lang   # translations: <LANG_PATH>/<locale>.json
+unset APP_FALLBACK_LOCALE
 
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT INT TERM
@@ -34,7 +37,10 @@ for c in $cases; do
         printf '  \033[33m?\033[0m %s (no golden; run make golden)\n' "$c"
         fail=$((fail + 1)); failed="$failed $c"; continue
     fi
-    $RUNNER "$BIN" view:render "cases.$c" > "$TMP/$c.html" 2>"$TMP/$c.err"
+    # per-case session state (errors, old input, session, user): see tests/blade/oracle/session.php
+    state=tests/blade/state/$c.tsv
+    [ -f "$state" ] || state=
+    BLADE_STATE=$state $RUNNER "$BIN" view:render "cases.$c" > "$TMP/$c.html" 2>"$TMP/$c.err"
     if cmp -s "$want" "$TMP/$c.html"; then
         pass=$((pass + 1))
         printf '  \033[32m✓\033[0m %s\n' "$c"

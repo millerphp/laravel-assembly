@@ -1,0 +1,22 @@
+<p>{{ session('status') }} | {{ session('missing', 'default') }} | [{{ session('missing') }}]</p>
+<p>{{ session()->get('status') }} | {{ session()->get('nope', 'dflt') }} | {{ session()->has('status') ? 'has' : 'no' }} {{ session()->has('nope') ? 'has' : 'no' }}</p>
+@session('status')
+    <div class="alert">{{ $value }}</div>
+@endsession
+@session('missing')
+    never
+@endsession
+@session('notice')<p>{{ $value }} / {!! $value !!}</p>@endsession
+[{{ isset($value) ? 'set' : 'unset' }}]
+@php($value = 'mine')
+@session('status')
+    outer: {{ $value }}
+    @session('notice')
+        inner: {{ $value }}
+    @endsession
+    back: {{ $value }}
+@endsession
+<p>restored: {{ $value }}</p>
+@session('empty')
+    empty exists: [{{ $value }}]
+@endsession

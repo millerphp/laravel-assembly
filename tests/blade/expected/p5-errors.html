@@ -1,0 +1,23 @@
+<p>any=yes count=4 empty=n notempty=y</p>
+<p>has(name)=1 has(zip)=0 has(null)=1 first(null)=The name field is required.</p>
+<p>first(name)=The name field is required.</p>
+<p>first()=The name field is required. first(zip)=[]</p>
+<p>get(name)=The name field is required. | The name field must be at least 3 characters. get(zip)=0</p>
+<ul>
+    <li>0: The name field is required.</li>
+    <li>1: The name field must be at least 3 characters.</li>
+    <li>2: The email field must be a valid email address.</li>
+    <li>3: The selected first name is &lt;invalid&gt; &amp; &quot;quoted&quot;.</li>
+</ul>
+<p>bag=4</p>
+    <span class="error">The name field is required.</span>
+<em>The selected first name is &lt;invalid&gt; &amp; &quot;quoted&quot;.</em>[unset]
+    <span>The email field must be a valid email address.</span>
+<p>restored: outer message</p>
+    inner: The name field is required.
+    no zip error: [The name field is required.]
+<p>after: outer message</p>
+<input name="name" value="Ada &lt;Lovelace&gt;">
+<input name="email" value="ada@example">
+<input name="zip" value="fallback">
+<p>null 2 name,email</p>

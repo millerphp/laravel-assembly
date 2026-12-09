@@ -1,0 +1,7 @@
+{
+    "Welcome, :name!": "Welcome, :Name!",
+    "showcase.title": "Blade, in assembly",
+    "showcase.shout": "HELLO, :NAME!",
+    "showcase.posts": "{0} No posts|{1} One post|[2,10] :count posts|[11,*] Lots of posts",
+    "showcase.binaries": "binary|binaries"
+}

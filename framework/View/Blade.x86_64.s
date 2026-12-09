@@ -143,7 +143,7 @@ FN _view_reset
     STG rax, _ctl_base
     STG rax, _view_file_count
     STG rax, _once_count
-    ret
+    jmp _lang_reset                 # the translator's per-request cache
 
 # slot _var_find(name_ptr, name_len) — newest binding of the name, or 0.
 # Below an isolated frame (@each, components) only shared variables show.
@@ -2001,7 +2001,14 @@ FN _if_tail
     je 7f
     mov rcx, [rax + DT_ENTRY]
     mov rcx, [rcx + DIR_HANDLER]
-    LA rdx, _bd_else
+    LA rdx, _bd_else_auth               # @elseauth / @elseguest (Auth/Guard)
+    cmp rcx, rdx
+    jne 2f
+    call _else_auth_cond
+    test rax, rax
+    jz 1b
+    jmp 7f
+2:  LA rdx, _bd_else
     cmp rcx, rdx
     jne 1b
     cmp qword ptr [rax + DT_NLEN], 4    # "else"

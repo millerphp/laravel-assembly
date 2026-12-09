@@ -6,11 +6,7 @@
 // GET /guestbook
 FN _GuestbookController_index
     ENTER
-    LSTR x0, "signed"
-    bl _request_input
-    cbz x0, 1f
-    WITH_LIT "flash", "Thanks for signing the guestbook!"
-1:  bl _GuestbookEntry_all
+    bl _GuestbookEntry_all
     mov x1, x0
     LSTR x0, "entries"
     bl _view_with_collection
@@ -18,56 +14,41 @@ FN _GuestbookController_index
     LEAVE
 
 // POST /guestbook
-//   $request->validate(['name' => 'required|max:40', 'message' => 'required|max:280'])
+//   $validated = $request->validate([
+//       'name' => 'required|max:40', 'message' => 'required|max:400']);
+//   GuestbookEntry::create($validated);
+//   return redirect('/guestbook', 303)->with('status', 'Thanks ...');
+// A failed validation redirects back with $errors and old() (Validator).
 FN _GuestbookController_store
     ENTER
+    LA x0, l_rules
+    bl _validate
+    cbz x0, 9f
     LSTR x0, "name"
     bl _request_input
     mov x19, x0
     mov x20, x1
     LSTR x0, "message"
     bl _request_input
-    mov x21, x0
-    mov x22, x1
-
-    LSTR x23, "The name field is required."
-    cbz x20, 5f
-    LSTR x23, "The name field must not be greater than 40 characters."
-    cmp x20, #40
-    b.hi 5f
-    LSTR x23, "The message field is required."
-    cbz x22, 5f
-    LSTR x23, "The message field must not be greater than 280 characters."
-    cmp x22, #280
-    b.hi 5f
-
-    // valid: GuestbookEntry::create($validated)
+    mov x2, x0
+    mov x3, x1
     mov x0, x19
     mov x1, x20
-    mov x2, x21
-    mov x3, x22
     bl _GuestbookEntry_create
-    LSTR x0, "/guestbook?signed=1"
-    mov x1, #19
+    LSTR x0, "status"
+    LSTR x1, "Thanks for signing the guestbook!"
+    bl _session_flash_cstr
+    LSTR x0, "/guestbook"
+    mov x1, #10
     mov x2, #303
     bl _redirect
-    LEAVE
+9:  LEAVE
 
-    // invalid: re-render with the error and old() input, 422
-5:  mov x0, #422
-    bl _response_status
-    WITH_CSTR "error", x23
-    LSTR x0, "old_name"
-    mov x1, x19
-    mov x2, x20
-    bl _view_with
-    LSTR x0, "old_message"
-    mov x1, x21
-    mov x2, x22
-    bl _view_with
-    bl _GuestbookEntry_all
-    mov x1, x0
-    LSTR x0, "entries"
-    bl _view_with_collection
-    VIEW "guestbook"
-    LEAVE
+SECTION_CSTRING
+f_name:    .asciz "name"
+r_name:    .asciz "required|max:40"
+f_message: .asciz "message"
+r_message: .asciz "required|max:400"
+SECTION_CONST
+.p2align 3
+l_rules: .quad f_name, r_name, f_message, r_message, 0

@@ -8,15 +8,35 @@
 
 <h2>Introduction</h2>
 
-<p>Blade is Laravel's templating engine, and this framework includes a version of it. Real Blade compiles templates to PHP. With no PHP to compile to, <code>framework/View/Blade.arm64.s</code> is an interpreter of under 1,000 lines. It reads the template and streams output straight into the response buffer.</p>
+<p>Blade is Laravel's templating engine, and this framework includes a replica of it. Real Blade compiles a template to PHP and runs that. With no PHP to compile to, the engine here is an interpreter: it reads the template, evaluates the PHP expressions inside it with its own expression engine, and streams the output straight into the response buffer.</p>
 
-<p>This page is itself a Blade template. It extends <code>layouts.docs</code>, which extends <code>layouts.app</code>, and the whole body is wrapped in <code>@verbatim</code> so the examples below aren't executed.</p>
+<p>The goal is <strong>byte-for-byte</strong> compatibility. The test suite renders every fixture in <code>tests/blade/views/cases</code> with this engine and compares the result with the output of real Blade (<code>illuminate/view</code>), including the whitespace Blade's compiled PHP leaves behind. The differences that remain are listed under <a href="#known-deviations">Known Deviations</a>.</p>
+
+<p>To see it all working, visit the <a href="/blade">Blade showcase</a>: a single page that uses every feature described here, next to its source. This page is itself a Blade template too. It extends <code>layouts.docs</code>, which extends <code>layouts.app</code>, and its body is wrapped in <code>&#64;verbatim</code> so the examples below aren't executed.</p>
+
+<h3>How the Engine Is Built</h3>
+
+<p>Every file exists once per CPU, as <code>Name.arm64.s</code> and <code>Name.x86_64.s</code>. Shared tables are plain <code>.s</code> data files. The contract between them is <code>framework/View/ENGINE.md</code>.</p>
+
+<table>
+    <thead><tr><th>File</th><th>Role</th></tr></thead>
+    <tbody>
+        <tr><td><code>framework/Support/Value</code></td><td>PHP values: <code>null</code>, bools, ints, strings, ordered arrays (copy-on-write), comparison, arithmetic, <code>json_encode</code></td></tr>
+        <tr><td><code>framework/View/Expression</code></td><td>parses and evaluates PHP expressions and <code>@php</code> statements</td></tr>
+        <tr><td><code>framework/View/Helpers</code>, <code>functions.s</code></td><td>the PHP functions a template may call, and builtin objects such as <code>$loop</code></td></tr>
+        <tr><td><code>framework/View/Blade</code>, <code>directives.s</code></td><td>the renderer, directives, layouts, sections, stacks, includes</td></tr>
+        <tr><td><code>framework/View/Components</code></td><td><code>&lt;x-…&gt;</code> tags, slots, <code>$attributes</code>, <code>@props</code>, <code>@aware</code></td></tr>
+        <tr><td><code>framework/View/Session</code>, <code>framework/Auth/Guard</code></td><td><code>@csrf</code>, <code>$errors</code>, <code>old()</code>, <code>session()</code>, <code>@auth</code></td></tr>
+        <tr><td><code>framework/Translation/Translator</code></td><td><code>__()</code>, <code>trans_choice()</code>, <code>@lang</code>, <code>@choice</code></td></tr>
+        <tr><td><code>framework/Support/Json</code></td><td>the JSON reader behind translations and <code>json_decode()</code></td></tr>
+    </tbody>
+</table>
 
 <h2>Displaying Data</h2>
 
 <pre><code class="language-blade">Hello, {{ $name }}.</code></pre>
 
-<p><code>{{ }}</code> output is <strong>always HTML-escaped</strong>: <code>&amp; &lt; &gt; " '</code> become entities, the same as <code>htmlspecialchars($v, ENT_QUOTES)</code>. Try <a href="/hello/%3Cscript%3Ealert(1)%3C%2Fscript%3E">/hello/&lt;script&gt;…</a> to see it.</p>
+<p><code>{{ }}</code> output is <strong>HTML-escaped</strong> with <code>htmlspecialchars($v, ENT_QUOTES)</code>, the same as Laravel's <code>e()</code>. Values that are already HTML (an <code>HtmlString</code> such as <code>csrf_field()</code>, a component slot or an attribute bag) are output as they are. Try <a href="/hello/%3Cscript%3Ealert(1)%3C%2Fscript%3E">/hello/&lt;script&gt;…</a> to see the escaping.</p>
 
 <h3>Displaying Unescaped Data</h3>
 
@@ -29,20 +49,37 @@
 
 <h3>Expressions</h3>
 
-<p>There's no PHP inside the braces, so the Blade engine supports a small fixed set of expressions:</p>
+<p>Anything between the braces, and in the arguments of every directive, is a PHP expression. The expression engine implements PHP 8's grammar and precedence:</p>
 
 <table>
-    <thead><tr><th>Expression</th><th>Result</th></tr></thead>
+    <thead><tr><th>Kind</th><th>Supported</th></tr></thead>
     <tbody>
-        <tr><td><code>$name</code></td><td>a bound variable</td></tr>
-        <tr><td><code>$post->title</code></td><td>a field of a bound row or of the current loop variable</td></tr>
-        <tr><td><code>$loop->iteration</code>, <code>$loop->index</code></td><td>the loop position, counting from 1 / from 0</td></tr>
-        <tr><td><code>count($posts)</code></td><td>number of rows in a collection, or bytes in a string</td></tr>
-        <tr><td><code>'literal'</code></td><td>a single-quoted string</td></tr>
+        <tr><td>Literals</td><td>integers, <code>'single'</code> and <code>"double"</code> quoted strings with escapes and <code>"$var"</code> / <code>"{$expr}"</code> interpolation, <code>true false null</code>, <code>[…]</code> and <code>array(…)</code> with <code>key =&gt; value</code></td></tr>
+        <tr><td>Access</td><td><code>$var</code>, <code>$a['key']</code>, <code>$a[0]</code>, <code>$obj-&gt;prop</code>, <code>$obj?-&gt;prop</code>, <code>$obj-&gt;method(…)</code></td></tr>
+        <tr><td>Operators</td><td><code>+ - * / % **</code>, <code>.</code>, <code>== != === !== &lt;&gt; &lt;=&gt; &lt; &lt;= &gt; &gt;=</code>, <code>&amp;&amp; || ! and or xor</code>, <code>?:</code>, <code>? :</code>, <code>??</code>, casts such as <code>(int)</code> and <code>(object)</code>, <code>++ --</code></td></tr>
+        <tr><td>Assignment</td><td><code>= += -= *= /= .= %= **= ??=</code>, <code>$a[] = …</code>, <code>$a['k'] = …</code></td></tr>
+        <tr><td>Special forms</td><td><code>isset(…)</code>, <code>empty(…)</code>, the constants <code>PHP_EOL PHP_INT_MAX STR_PAD_LEFT STR_PAD_RIGHT STR_PAD_BOTH</code></td></tr>
     </tbody>
 </table>
 
-<p>Operators, method calls and functions other than <code>count()</code> aren't supported. Do that work in the controller and pass the result to the view.</p>
+<p>Comparisons, truthiness and conversions follow PHP 8: <code>"abc" == 0</code> is false, <code>""</code> and <code>"0"</code> are falsy, arrays are compared pair by pair. Arrays are values with copy-on-write, so assigning one and changing the copy leaves the original alone. Model collections (<code>$posts</code>) and rows (<code>$post</code>) behave like Eloquent results: iterate them, count them and read <code>$post-&gt;title</code>.</p>
+
+<h3>Functions</h3>
+
+<p>A template may call these functions. Each one is a line in <code>framework/View/functions.s</code>; anything else is an error.</p>
+
+<table>
+    <thead><tr><th>Group</th><th>Functions</th></tr></thead>
+    <tbody>
+        <tr><td>Types</td><td><code>count sizeof is_null is_array is_string is_int is_bool is_numeric intval strval boolval</code></td></tr>
+        <tr><td>Arrays</td><td><code>in_array array_key_exists array_keys array_values array_merge array_slice array_reverse array_filter array_key_first array_key_last array_sum range implode join explode</code></td></tr>
+        <tr><td>Strings</td><td><code>strtoupper strtolower ucfirst lcfirst ucwords trim ltrim rtrim str_repeat strlen substr str_contains str_starts_with str_ends_with str_replace str_pad strrev nl2br sprintf number_format e htmlspecialchars</code></td></tr>
+        <tr><td>Numbers</td><td><code>max min abs</code></td></tr>
+        <tr><td>JSON</td><td><code>json_encode json_decode</code></td></tr>
+        <tr><td><code>Str::</code></td><td><code>Str::limit upper lower title slug plural length contains startsWith endsWith ucfirst</code></td></tr>
+        <tr><td>Laravel</td><td><code>csrf_token csrf_field method_field old session auth __ trans trans_choice app</code></td></tr>
+    </tbody>
+</table>
 
 <h3>Blade and JavaScript Frameworks</h3>
 
@@ -51,13 +88,21 @@
 <pre><code class="language-blade">Hello, @{{ name }}.          {{-- outputs: Hello, {{ name }}. --}}
 @@if                         {{-- outputs: @if --}}</code></pre>
 
-<p>For larger blocks, use <code>@verbatim</code>. Nothing inside it is processed:</p>
+<p>For larger blocks, use <code>&#64;verbatim</code>. Nothing inside it is processed:</p>
 
 <pre><code class="language-blade">&#64;verbatim
     &lt;div class="container"&gt;
         Hello, {{ name }}.
     &lt;/div&gt;
 &#64;endverbatim</code></pre>
+
+<h3>Rendering JSON</h3>
+
+<pre><code class="language-blade">&lt;script&gt;
+    var app = @json($array);
+&lt;/script&gt;</code></pre>
+
+<p><code>@json</code> is <code>json_encode</code> with <code>JSON_HEX_TAG</code>, <code>JSON_HEX_APOS</code>, <code>JSON_HEX_AMP</code> and <code>JSON_HEX_QUOT</code>, so its output is safe inside a <code>&lt;script&gt;</code> tag.</p>
 
 <h3>Comments</h3>
 
@@ -67,28 +112,125 @@
 
 <h3>If Statements</h3>
 
-<pre><code class="language-blade">@if(count($entries))
-    &lt;ul&gt;...&lt;/ul&gt;
+<pre><code class="language-blade">@if (count($records) === 1)
+    I have one record!
+@elseif (count($records) &gt; 1)
+    I have multiple records!
 @else
-    &lt;p&gt;No entries yet. Be the first!&lt;/p&gt;
+    I don't have any records!
 @endif
 
-@if(!$user)
-    &lt;a href="/login"&gt;Log in&lt;/a&gt;
-@endif</code></pre>
+@unless ($user-&gt;isAdmin)
+    You are not an administrator.
+@endunless
 
-<p>The condition is a single expression, optionally negated with <code>!</code>. Truthiness follows PHP's rules: <code>""</code>, <code>"0"</code>, unbound variables and empty collections are false, and everything else is true. <code>@if</code> blocks can be nested.</p>
+@isset($records)
+    {{-- $records is defined and is not null --}}
+@endisset
+
+@empty($records)
+    {{-- $records is "empty" --}}
+@endempty</code></pre>
+
+<h3>Environment Directives</h3>
+
+<pre><code class="language-blade">@production
+    {{-- APP_ENV is "production" --}}
+@endproduction
+
+@env(['staging', 'local'])
+    {{-- APP_ENV is one of these --}}
+@endenv</code></pre>
+
+<h3>Switch Statements</h3>
+
+<pre><code class="language-blade">@switch($i)
+    @case(1)
+        First case...
+        @break
+    @case(2)
+        Second case...
+        @break
+    @default
+        Default case...
+@endswitch</code></pre>
+
+<p>Cases compare with loose <code>==</code> and fall through without <code>@break</code>, as in PHP.</p>
 
 <h3>Loops</h3>
 
-<pre><code class="language-blade">@foreach($posts as $post)
-    &lt;li&gt;
-        &lt;span&gt;{{ $loop-&gt;iteration }}&lt;/span&gt;
-        &lt;a href="/posts/{{ $post-&gt;slug }}"&gt;{{ $post-&gt;title }}&lt;/a&gt;
-    &lt;/li&gt;
-@endforeach</code></pre>
+<pre><code class="language-blade">@for ($i = 0; $i &lt; 10; $i++)
+    The current value is {{ $i }}
+@endfor
 
-<p><code>@foreach</code> iterates over a collection. Inside the loop, <code>$post-></code> reads fields of the current row and <code>$loop</code> describes the position. Loops can be nested. The engine saves the outer <code>$loop</code> and restores it when the inner loop ends.</p>
+@foreach ($users as $user)
+    &lt;p&gt;This is user {{ $user-&gt;id }}&lt;/p&gt;
+@endforeach
+
+@forelse ($users as $key =&gt; $user)
+    &lt;li&gt;{{ $user-&gt;name }}&lt;/li&gt;
+@empty
+    &lt;p&gt;No users&lt;/p&gt;
+@endforelse
+
+@while (true)
+    &lt;p&gt;I'm looping forever.&lt;/p&gt;
+@endwhile</code></pre>
+
+<p><code>@continue</code> and <code>@break</code> work with or without a condition: <code>@continue($user-&gt;type == 1)</code>.</p>
+
+<h3>The Loop Variable</h3>
+
+<p>Inside <code>@foreach</code> and <code>@forelse</code>, <code>$loop</code> describes the position:</p>
+
+<table>
+    <thead><tr><th>Property</th><th>Description</th></tr></thead>
+    <tbody>
+        <tr><td><code>$loop-&gt;index</code></td><td>The index of the current iteration (starts at 0).</td></tr>
+        <tr><td><code>$loop-&gt;iteration</code></td><td>The current loop iteration (starts at 1).</td></tr>
+        <tr><td><code>$loop-&gt;remaining</code></td><td>The iterations remaining in the loop.</td></tr>
+        <tr><td><code>$loop-&gt;count</code></td><td>The total number of items in the array being iterated.</td></tr>
+        <tr><td><code>$loop-&gt;first</code> / <code>$loop-&gt;last</code></td><td>Whether this is the first / last iteration.</td></tr>
+        <tr><td><code>$loop-&gt;even</code> / <code>$loop-&gt;odd</code></td><td>Whether this is an even / odd iteration.</td></tr>
+        <tr><td><code>$loop-&gt;depth</code></td><td>The nesting level of the current loop.</td></tr>
+        <tr><td><code>$loop-&gt;parent</code></td><td>In a nested loop, the parent's loop variable.</td></tr>
+    </tbody>
+</table>
+
+<h3>Conditional Classes, Styles and Attributes</h3>
+
+<pre><code class="language-blade">&lt;span @class([
+    'p-4',
+    'font-bold' =&gt; $isActive,
+    'bg-red' =&gt; $hasError,
+])&gt;&lt;/span&gt;
+
+&lt;span @style(['background-color: red', 'font-weight: bold' =&gt; $isActive])&gt;&lt;/span&gt;
+
+&lt;input type="checkbox" name="active" @checked(old('active', $user-&gt;active)) /&gt;
+&lt;option value="{{ $v }}" @selected(old('version') == $v)&gt;{{ $v }}&lt;/option&gt;
+&lt;button type="submit" @disabled($errors-&gt;isNotEmpty())&gt;Submit&lt;/button&gt;</code></pre>
+
+<p><code>@readonly</code> and <code>@required</code> work the same way.</p>
+
+<h3>Raw PHP</h3>
+
+<pre><code class="language-blade">@php
+    $counter = 1;
+    $names = ['Ada', 'Grace'];
+@endphp
+
+@php($total = count($names))</code></pre>
+
+<p>A <code>@php</code> block is a list of statements separated by <code>;</code>. Each statement is an expression, usually an assignment. There are no <code>if</code>, <code>function</code> or <code>class</code> statements: use directives instead.</p>
+
+<h3>The @once Directive</h3>
+
+<pre><code class="language-blade">@once
+    &lt;script src="/js/chart.js"&gt;&lt;/script&gt;
+@endonce</code></pre>
+
+<p>The block renders the first time it is reached during a request, even inside a loop or a component rendered many times.</p>
 
 <h2>Layouts</h2>
 
@@ -98,9 +240,12 @@
 &lt;html&gt;
     &lt;head&gt;
         &lt;title&gt;@yield('title', 'Home') · {{ $app_name }}&lt;/title&gt;
+        @stack('head')
     &lt;/head&gt;
     &lt;body&gt;
-        @include('partials.nav')
+        @section('sidebar')
+            This is the master sidebar.
+        @show
 
         &lt;main&gt;
             @yield('content')
@@ -108,39 +253,240 @@
     &lt;/body&gt;
 &lt;/html&gt;</code></pre>
 
-<p><code>@yield('name')</code> outputs a section. The optional second argument is the default if the child doesn't define one.</p>
-
 <h3>Extending a Layout</h3>
 
-<pre><code class="language-blade">&lt;!-- resources/views/posts/show.blade.html --&gt;
-@extends('layouts.app')
+<pre><code class="language-blade">@extends('layouts.app')
 
 @section('title', 'Blog')
+
+@section('sidebar')
+    @parent
+    &lt;p&gt;This is appended to the master sidebar.&lt;/p&gt;
+@endsection
 
 @section('content')
     &lt;h1&gt;{{ $post-&gt;title }}&lt;/h1&gt;
     {!! $post-&gt;body !!}
 @endsection</code></pre>
 
-<p>Sections can be inline (<code>@section('title', 'Blog')</code>) or blocks (<code>@section ... @endsection</code>). Layouts can extend other layouts, up to 8 levels. A section defined by a child takes precedence over the same section in its parent.</p>
+<p>As in Blade, the child is rendered first and its sections win; <code>@parent</code> pulls in the layout's content. <code>@show</code> ends a section and yields it, <code>@append</code> adds to an existing section and <code>@overwrite</code> replaces it. Layouts can extend other layouts. <code>@hasSection('name')</code> and <code>@sectionMissing('name')</code> test for a section and are closed by <code>@endif</code>.</p>
 
-<h3>How It Works</h3>
+<h3>Stacks</h3>
 
-<ol>
-    <li><code>_view</code> loads the template and looks for <code>@extends('...')</code>.</li>
-    <li>If it finds one, it collects every <code>@section</code> in the child (skipping <code>@verbatim</code> regions), loads the parent and repeats.</li>
-    <li>When it reaches a template with no <code>@extends</code>, it renders that template. Each <code>@yield</code> renders the matching collected section, recursively.</li>
-</ol>
+<pre><code class="language-blade">@push('scripts')
+    &lt;script src="/example.js"&gt;&lt;/script&gt;
+@endpush
+
+@prepend('scripts')
+    This will be first...
+@endprepend
+
+@pushOnce('scripts')
+    &lt;script src="/once.js"&gt;&lt;/script&gt;
+@endPushOnce
+
+@pushIf($shouldPush, 'scripts')
+    &lt;script src="/conditional.js"&gt;&lt;/script&gt;
+@endPushIf
+
+&lt;!-- in the layout --&gt;
+@stack('scripts')</code></pre>
+
+<p>Inline pushes (<code>@push('scripts', '&lt;script&gt;…&lt;/script&gt;')</code>) and <code>@prependOnce</code> work too.</p>
 
 <h2>Including Subviews</h2>
 
-<pre><code class="language-blade">@include('partials.nav')</code></pre>
+<pre><code class="language-blade">@include('shared.errors')
+@include('view.name', ['status' =&gt; 'complete'])
+@includeIf('view.name', ['status' =&gt; 'complete'])
+@includeWhen($boolean, 'view.name', ['status' =&gt; 'complete'])
+@includeUnless($boolean, 'view.name', ['status' =&gt; 'complete'])
+@includeFirst(['custom.admin', 'admin'], ['status' =&gt; 'complete'])
 
-<p>Included views see all the variables bound for the current request.</p>
+@each('view.name', $jobs, 'job', 'view.empty')</code></pre>
 
-<h2>What's Not Supported</h2>
+<p>An included view sees the parent's variables plus the data array. Variables it assigns stay in its own scope. <code>@each</code> renders the view once per item with only <code>$job</code> and <code>$key</code> (and shared data) in scope. <code>@fragment('name')</code> … <code>@endfragment</code> blocks render in place.</p>
 
-<p>These Blade features don't exist here yet: <code>@elseif</code>, <code>@unless</code>, <code>@isset</code>, <code>@for</code>, <code>@while</code>, <code>@forelse</code>, <code>@switch</code>, <code>@php</code>, <code>@csrf</code>, <code>@method</code>, <code>@push</code>/<code>@stack</code>, <code>@parent</code>, components and slots. Each would be a new branch in the <code>Lr_at</code> dispatch in <code>Blade.arm64.s</code>, if you'd like to add one.</p>
+<h2>Components</h2>
+
+<h3>Anonymous Components</h3>
+
+<p>A file in <code>resources/views/components</code> is a component. <code>components/alert.blade.html</code> is <code>&lt;x-alert&gt;</code>; <code>components/form/input.blade.html</code> is <code>&lt;x-form.input&gt;</code>; <code>components/card/index.blade.html</code> is <code>&lt;x-card&gt;</code>.</p>
+
+<pre><code class="language-blade">&lt;!-- resources/views/components/alert.blade.html --&gt;
+@props(['type' =&gt; 'info', 'message'])
+
+&lt;div {{ $attributes-&gt;merge(['class' =&gt; 'alert alert-' . $type]) }}&gt;
+    {{ $message }}
+    {{ $slot }}
+&lt;/div&gt;</code></pre>
+
+<pre><code class="language-blade">&lt;x-alert type="error" :message="$message" class="mb-4"&gt;
+    &lt;strong&gt;Whoops!&lt;/strong&gt; Something went wrong.
+&lt;/x-alert&gt;
+
+&lt;x-alert message="Saved" /&gt;</code></pre>
+
+<p>Attributes are static (<code>type="error"</code>, which may contain <code>{{ }}</code>), bound to an expression (<code>:message="$message"</code>, or the short <code>:$message</code>), or boolean (<code>required</code>). <code>::attr</code> passes a literal <code>:attr</code> through for JavaScript frameworks. <code>@props</code> picks the data variables and their defaults; everything else stays in <code>$attributes</code>. A child component can read a parent's data with <code>@aware(['color' =&gt; 'gray'])</code>.</p>
+
+<h3>Slots</h3>
+
+<pre><code class="language-blade">&lt;x-card&gt;
+    &lt;x-slot:header class="bold"&gt;Title here&lt;/x-slot:header&gt;
+    Body text
+    &lt;x-slot name="footer"&gt;Foot&lt;/x-slot&gt;
+&lt;/x-card&gt;</code></pre>
+
+<p>Inside the component, <code>{{ $slot }}</code> is the default slot and <code>{{ $header }}</code> a named one. A slot has its own <code>$header-&gt;attributes</code> and <code>isEmpty()</code> / <code>isNotEmpty()</code>.</p>
+
+<h3>Component Attributes</h3>
+
+<p><code>$attributes</code> is a <code>ComponentAttributeBag</code> with <code>merge</code>, <code>class</code>, <code>style</code>, <code>only</code>, <code>except</code>, <code>whereStartsWith</code>, <code>whereDoesntStartWith</code>, <code>has</code>, <code>hasAny</code>, <code>get</code>, <code>first</code>, <code>prepends</code>, <code>isEmpty</code>, <code>isNotEmpty</code>, <code>all</code> and <code>$attributes['key']</code>. As in Blade, <code>merge</code> appends classes and styles but replaces other attributes.</p>
+
+<h3>Class Components</h3>
+
+<p>A class component is an assembly "class": a handler listed in <code>app/View/components.s</code>.</p>
+
+<pre><code class="language-asm">BLADE_COMPONENT "greeting", _Component_Greeting, "name"</code></pre>
+
+<p>Attributes named like a constructor parameter (<code>name</code>) are passed to the handler in a data array; the rest land in <code>$attributes</code>. The handler binds the component's public properties with <code>_view_with_*</code> and returns the view to render. See <code>app/View/Components/Greeting.arm64.s</code>. Its PHP twin, used by the conformance tests, is in <code>tests/blade/oracle/components.php</code>.</p>
+
+<h3>Dynamic Components</h3>
+
+<pre><code class="language-blade">&lt;x-dynamic-component :component="$componentName" class="mt-4" /&gt;</code></pre>
+
+<h2>Forms</h2>
+
+<h3>CSRF Field</h3>
+
+<pre><code class="language-blade">&lt;form method="POST" action="/profile"&gt;
+    @csrf
+    @method('PUT')
+    ...
+&lt;/form&gt;</code></pre>
+
+<p><code>@csrf</code> outputs the hidden <code>_token</code> input, and every <code>POST</code>, <code>PUT</code>, <code>PATCH</code> and <code>DELETE</code> without the session's token is answered with <code>419</code>. <code>@method</code> outputs the <code>_method</code> field the router uses for method spoofing. <code>csrf_token()</code>, <code>csrf_field()</code> and <code>method_field()</code> are available as functions.</p>
+
+<h3>Validation Errors</h3>
+
+<pre><code class="language-blade">&lt;input id="title" type="text" name="title" value="{{ old('title') }}"
+    @class(['is-invalid' =&gt; $errors-&gt;has('title')])&gt;
+
+@error('title')
+    &lt;div class="field-error"&gt;{{ $message }}&lt;/div&gt;
+@enderror
+
+@if ($errors-&gt;any())
+    &lt;ul&gt;
+        @foreach ($errors-&gt;all() as $error)
+            &lt;li&gt;{{ $error }}&lt;/li&gt;
+        @endforeach
+    &lt;/ul&gt;
+@endif</code></pre>
+
+<p>When <a href="/docs/requests">validation</a> fails, the errors and the old input are flashed to the session. <code>$errors</code> is shared with every view and supports <code>has</code>, <code>any</code>, <code>first</code>, <code>get</code>, <code>all</code>, <code>count</code>, <code>isEmpty</code>, <code>isNotEmpty</code> and <code>getBag</code>. <code>old('field', $default)</code> returns the flashed input.</p>
+
+<h3>Session Data and Authentication</h3>
+
+<pre><code class="language-blade">@session('status')
+    &lt;div class="alert alert-success"&gt;{{ $value }}&lt;/div&gt;
+@endsession
+
+@auth
+    Signed in as {{ auth()-&gt;user()-&gt;name }}
+@else
+    &lt;a href="/login"&gt;Log in&lt;/a&gt;
+@endauth
+
+@guest
+    Welcome, guest.
+@endguest</code></pre>
+
+<p><code>session('key', $default)</code>, <code>session()-&gt;get()</code> / <code>has()</code> / <code>token()</code> and <code>auth()-&gt;check()</code> / <code>guest()</code> / <code>id()</code> / <code>user()</code> are available too. <code>@elseauth</code> and <code>@elseguest</code> work as in Blade.</p>
+
+<h2>Localization</h2>
+
+<h3>Translation Strings</h3>
+
+<p>Translations live in JSON files, one per locale, keyed by the default-language string, exactly like Laravel's <code>lang/&lt;locale&gt;.json</code>:</p>
+
+<pre><code class="language-text">// lang/fr.json
+{
+    "Welcome back": "Bon retour",
+    "Hello, :name!": "Bonjour, :name !",
+    "posts": "{0} Aucun article|{1} Un article|[2,*] :count articles"
+}</code></pre>
+
+<p>The locale is <code>APP_LOCALE</code> (default <code>en</code>), and <code>app()-&gt;getLocale()</code> returns it. The files are read from <code>lang/</code>, or from the directory in <code>LANG_PATH</code>. They are read once per request, so you can edit a translation and refresh.</p>
+
+<pre><code class="language-blade">{{ __('Welcome back') }}
+{{ __('Hello, :name!', ['name' =&gt; $user-&gt;name]) }}
+{{ __('Welcome back', [], 'fr') }}
+{{ trans('Welcome back') }}
+
+@lang('Hello, :name!', ['name' =&gt; 'Ada'])</code></pre>
+
+<p>A key with no translation is returned unchanged, so a missing line is easy to spot. Placeholders follow Laravel: <code>:name</code> is replaced as is, <code>:Name</code> with the first letter capitalized and <code>:NAME</code> in capitals; longer placeholders win over shorter ones (<code>:names</code> before <code>:name</code>), and replaced text is not scanned again.</p>
+
+<div class="callout warning">
+    <strong>Warning</strong>
+    <p>Like Blade's <code>@lang</code>, the directive outputs the translation <strong>unescaped</strong>. Use <code>{{ __('…') }}</code> when a replacement contains user input.</p>
+</div>
+
+<p>Without arguments, or with only an array of replacements, <code>@lang</code> translates the trimmed output of a block:</p>
+
+<pre><code class="language-blade">@lang(['name' =&gt; 'Ada'])
+    Hello, :name!
+&#64;endlang</code></pre>
+
+<h3>Pluralization</h3>
+
+<pre><code class="language-blade">{{ trans_choice('apples', $count) }}
+@choice('items', count($cart))</code></pre>
+
+<p>A line is a list of forms separated by <code>|</code>. Forms can carry conditions: <code>{0}</code> matches exactly, <code>[2,9]</code> is a range and <code>*</code> is open-ended, as in <code>"{0} No apples|{1} One apple|[2,9] :count apples|[10,*] Lots of apples"</code>. Without a matching condition, the form is picked by the locale's plural rule (for English, <code>"item|items"</code>). <code>:count</code> is the number, and an array or collection passed as the number is counted. This is <code>Illuminate\Translation\MessageSelector</code>, including its edge cases: a key with no translation in the locale is pluralized with the fallback locale's rules, so with no <code>APP_FALLBACK_LOCALE</code> set, <code>trans_choice('Missing|Missings', 2)</code> returns <code>Missing</code>.</p>
+
+<h3>The Translator Object</h3>
+
+<p><code>app('translator')</code> (and <code>trans()</code> with no arguments) returns the translator, with <code>get</code>, <code>choice</code>, <code>has</code> and <code>getLocale</code>. <code>app()</code> has <code>getLocale</code>, <code>currentLocale</code> and <code>isLocale</code>.</p>
+
+<h2>Testing Against Real Blade</h2>
+
+<p>Every feature on this page is pinned by a fixture. <code>tests/blade/run.sh</code> renders each <code>tests/blade/views/cases/*.blade.html</code> with <code>laravel view:render</code> and compares it, byte for byte, with <code>tests/blade/expected/*.html</code>, which <code>illuminate/view</code> produced (<code>make golden</code> regenerates them with the PHP oracle in <code>tests/blade/oracle</code>).</p>
+
+<pre><code class="language-shell">make &amp;&amp; tests/blade/run.sh            # all cases
+VERBOSE=1 tests/blade/run.sh p6-lang   # one case, with a diff on failure</code></pre>
+
+<h2 id="known-deviations">Known Deviations</h2>
+
+<p>The engine aims to match Blade exactly. These are the known differences:</p>
+
+<h3>Expressions and Views</h3>
+<ul>
+    <li>There are no floats. A division that isn't exact is an error, and <code>json_decode()</code> rejects fractions and exponents.</li>
+    <li>Only the functions listed above exist. There are no closures, so <code>$attributes-&gt;filter()</code> and <code>$attributes(...)</code> are unsupported.</li>
+    <li>Reading an undefined variable gives <code>null</code> instead of an error.</li>
+    <li>An unknown component or a missing include renders nothing and prints a message on stderr. Blade throws.</li>
+    <li>Bound component attribute expressions are evaluated once (Blade evaluates them twice).</li>
+    <li><code>@env</code> has no wildcards. <code>json_encode</code> ignores its flags argument (<code>@json</code> applies its flags itself).</li>
+</ul>
+
+<h3>Sessions, Validation and Auth</h3>
+<ul>
+    <li>Cookies are not encrypted and there is no <code>XSRF-TOKEN</code> cookie. The session cookie has no expiry (it lasts for the browser session) and is only sent when the browser doesn't have the id yet.</li>
+    <li>Sessions start lazily (on the first <code>csrf_token()</code>, flash or login), live in memory (256 of them, least recently used first out), and hold strings only. Flashed old input that doesn't fit the 4 KiB session area is dropped.</li>
+    <li>A failed validation redirects with <code>303</code> (Laravel: <code>302</code>). <code>:attribute</code> is the field name with <code>_</code> turned into a space. <code>email</code> is a practical subset of RFC 5322. An empty field that isn't <code>required</code> skips its other rules. <code>_method</code> is read from the body only.</li>
+    <li>There is one guard, so a guard name (<code>@auth('admin')</code>) is ignored. <code>auth()-&gt;user()-&gt;id</code> is the string <code>"1"</code>.</li>
+</ul>
+
+<h3>Translations</h3>
+<ul>
+    <li>Only JSON translation files exist; there are no PHP group files (<code>lang/en/messages.php</code>). The fallback locale therefore only matters for <code>trans_choice()</code>, and <code>APP_FALLBACK_LOCALE</code> defaults to none, where Laravel's skeleton configures <code>en</code>.</li>
+    <li>Plural rules exist for Laravel's one- and two-form locale families (<code>en</code>, <code>de</code>, <code>fr</code>, <code>ja</code>, …). Locales with three or more forms (<code>ru</code>, <code>pl</code>, <code>cs</code>, <code>ar</code>, …) always pick the first form.</li>
+    <li>The capitalization for <code>:Name</code> and <code>:NAME</code> is ASCII-only.</li>
+    <li>A translation file with invalid JSON is reported on stderr and treated as empty (Laravel throws).</li>
+    <li><code>json_decode()</code> ignores its depth and flags arguments and does not validate UTF-8.</li>
+</ul>
 
 <nav class="docs-pager"><a href="/docs/views">← Views</a><a href="/docs/errors">Error Handling →</a></nav>
 @endverbatim

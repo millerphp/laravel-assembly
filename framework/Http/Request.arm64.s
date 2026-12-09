@@ -214,3 +214,142 @@ FN _request_input
 5:  bl _url_decode
     bl _trim
     LEAVE
+
+// (ptr, len) _request_header(needle_cstr) — a header's value, trimmed.
+// needle is "\n" + the lower-case name + ":", e.g. "\nreferer:". ptr = 0
+// when absent. Values point into the request buffer.
+FN _request_header
+    ENTER
+    mov x21, x0
+    bl _str_len
+    mov x22, x0                     // needle length
+    LA x19, _req_buf
+    LDG x20, _req_hdr_end
+    mov x0, x19
+    mov x1, x20
+    mov x2, x21
+    bl _mem_find_ci
+    tbnz x0, #63, 8f
+    add x0, x0, x22
+    add x9, x19, x0                 // value start
+    add x10, x19, x20               // header block end
+1:  cmp x9, x10                     // skip blanks
+    b.hs 8f
+    ldrb w11, [x9]
+    cmp w11, #32
+    b.eq 2f
+    cmp w11, #9
+    b.ne 3f
+2:  add x9, x9, #1
+    b 1b
+3:  mov x12, x9                     // find end of line
+4:  cmp x12, x10
+    b.hs 5f
+    ldrb w11, [x12]
+    cmp w11, #13
+    b.eq 5f
+    cmp w11, #10
+    b.eq 5f
+    add x12, x12, #1
+    b 4b
+5:  sub x1, x12, x9
+    mov x0, x9
+    bl _trim
+    LEAVE
+8:  mov x0, #0
+    mov x1, #0
+    LEAVE
+
+// (ptr, len) _request_cookie(name_cstr) — $request->cookie('name'), raw.
+// ptr = 0 when absent.
+FN _request_cookie
+    ENTER
+    mov x21, x0
+    LSTR x0, "\ncookie:"
+    bl _request_header
+    cbz x0, 8f
+    mov x19, x0                     // cursor
+    add x20, x0, x1                 // end
+1:  cmp x19, x20
+    b.hs 8f
+    ldrb w9, [x19]                  // skip "; " separators
+    cmp w9, #32
+    b.eq 2f
+    cmp w9, #59
+    b.ne 3f
+2:  add x19, x19, #1
+    b 1b
+3:  mov x0, x19                     // segment = up to ';'
+    sub x1, x20, x19
+    mov w2, #59
+    bl _mem_chr
+    sub x22, x20, x19
+    cmp x0, #0
+    csel x22, x0, x22, ge
+    mov x0, x19                     // name = up to '='
+    mov x1, x22
+    mov w2, #61
+    bl _mem_chr
+    tbnz x0, #63, 5f
+    mov x23, x0
+    mov x0, x19
+    mov x1, x23
+    mov x2, x21
+    bl _slice_eq_cstr
+    cbz x0, 5f
+    add x0, x19, x23
+    add x0, x0, #1
+    sub x1, x22, x23
+    sub x1, x1, #1
+    bl _trim
+    LEAVE
+5:  add x19, x19, x22
+    b 1b
+8:  mov x0, #0
+    mov x1, #0
+    LEAVE
+
+// void _request_spoof_method() — a POST form's _method field (PUT, PATCH or
+// DELETE, any case) becomes the request method, as Request::getMethod() does
+FN _request_spoof_method
+    ENTER
+    LSTR x0, "POST"
+    bl _request_method_is
+    cbz x0, 9f
+    LDG x0, _req_body
+    LDG x1, _req_body_len
+    LSTR x2, "_method"
+    bl _form_lookup
+    cbz x2, 9f
+    mov x19, x0
+    mov x20, x1
+    LA x21, l_spoofable
+1:  ldr x22, [x21], #8
+    cbz x22, 9f
+    mov x0, x22
+    bl _str_len
+    cmp x0, x20
+    b.ne 1b
+    mov x23, x0                     // ASCII case-insensitive compare
+    mov x9, #0
+2:  cmp x9, x23
+    b.hs 3f
+    ldrb w10, [x19, x9]
+    ldrb w11, [x22, x9]
+    orr w10, w10, #0x20
+    orr w11, w11, #0x20
+    cmp w10, w11
+    b.ne 1b
+    add x9, x9, #1
+    b 2b
+3:  STG x22, _req_method, x9
+    STG x23, _req_method_len, x9
+9:  LEAVE
+
+SECTION_CSTRING
+l_m_put:    .asciz "PUT"
+l_m_patch:  .asciz "PATCH"
+l_m_delete: .asciz "DELETE"
+SECTION_CONST
+.p2align 3
+l_spoofable: .quad l_m_put, l_m_patch, l_m_delete, 0

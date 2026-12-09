@@ -124,7 +124,7 @@ FN _view_reset
     STG xzr, _ctl_base, x9
     STG xzr, _view_file_count, x9
     STG xzr, _once_count, x9
-    ret
+    b _lang_reset                   // the translator's per-request cache
 
 // slot _var_find(name_ptr, name_len) — newest binding of the name, or 0.
 // Below an isolated frame (@each, components) only shared variables show.
@@ -1843,7 +1843,13 @@ FN _if_tail
     b.eq 7f
     ldr x11, [x9, #DT_ENTRY]
     ldr x12, [x11, #DIR_HANDLER]
-    LA x13, _bd_else
+    LA x13, _bd_else_auth           // @elseauth / @elseguest (Auth/Guard)
+    cmp x12, x13
+    b.ne 2f
+    bl _else_auth_cond
+    cbz x0, 1b
+    b 7f
+2:  LA x13, _bd_else
     cmp x12, x13
     b.ne 1b
     ldr x10, [x9, #DT_NLEN]

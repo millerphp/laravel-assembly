@@ -88,6 +88,24 @@ BLADE_DIRECTIVE "includewhen",   _bd_include_when, DK_NONE
 BLADE_DIRECTIVE "includeunless", _bd_include_unless, DK_NONE
 BLADE_DIRECTIVE "includefirst",  _bd_include_first, DK_NONE
 BLADE_DIRECTIVE "each",          _bd_each,        DK_NONE
+// forms, sessions, auth (framework/View/Session.<arch>.s, framework/Auth/Guard.<arch>.s)
+BLADE_DIRECTIVE "csrf",          _bd_csrf,        DK_NONE
+BLADE_DIRECTIVE "method",        _bd_method,      DK_NONE
+BLADE_DIRECTIVE "error",         _bd_error,       DK_OPEN
+BLADE_DIRECTIVE "enderror",      _bd_enderror,    DK_CLOSE
+BLADE_DIRECTIVE "session",       _bd_session,     DK_OPEN
+BLADE_DIRECTIVE "endsession",    _bd_endsession,  DK_CLOSE
+BLADE_DIRECTIVE "auth",          _bd_auth,        DK_OPEN
+BLADE_DIRECTIVE "elseauth",      _bd_else_auth,   DK_MID
+BLADE_DIRECTIVE "endauth",       _bd_end,         DK_CLOSE
+BLADE_DIRECTIVE "guest",         _bd_guest,       DK_OPEN
+BLADE_DIRECTIVE "elseguest",     _bd_else_auth,   DK_MID
+BLADE_DIRECTIVE "endguest",      _bd_end,         DK_CLOSE
+// translations (framework/Translation/Translator.<arch>.s); @lang without
+// arguments or with [replacements] opens a capture that @endlang translates
+BLADE_DIRECTIVE "lang",          _bd_lang,        DK_NONE
+BLADE_DIRECTIVE "endlang",       _bd_endlang,     DK_NONE
+BLADE_DIRECTIVE "choice",        _bd_choice,      DK_NONE
 // components (framework/View/Components.<arch>.s)
 BLADE_DIRECTIVE "props",         _bd_props,       DK_NONE
 BLADE_DIRECTIVE "aware",         _bd_aware,       DK_NONE
